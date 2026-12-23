@@ -83,7 +83,7 @@ fun Root(ctx: android.content.Context) {
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
                 0 -> RecordTab(ctx, engine, summarizer, meetings) { m -> saved = meetings.all(); open = m; tab = 1 }
-                1 -> MeetingsTab(saved, open, { open = it }, { m -> meetings.delete(m.id); saved = meetings.all(); open = null },
+                1 -> MeetingsTab(summarizer, saved, open, { open = it }, { m -> meetings.delete(m.id); saved = meetings.all(); open = null },
                     { m -> askScope = m; tab = 2 },
                     { m, from, to ->
                         val u = m.copy(lines = m.lines.map { it.replace(from, to) }, minutes = m.minutes.replace(from, to))
@@ -224,7 +224,7 @@ fun RecordTab(ctx: android.content.Context, engine: Engine, summarizer: Summariz
 }
 
 @Composable
-fun MeetingsTab(list: List<Meeting>, open: Meeting?, onOpen: (Meeting?) -> Unit, onDelete: (Meeting) -> Unit, onAsk: (Meeting) -> Unit, onRename: (Meeting, String, String) -> Unit) {
+fun MeetingsTab(summarizer: Summarizer, list: List<Meeting>, open: Meeting?, onOpen: (Meeting?) -> Unit, onDelete: (Meeting) -> Unit, onAsk: (Meeting) -> Unit, onRename: (Meeting, String, String) -> Unit) {
     var renaming by remember { mutableStateOf<String?>(null) }
     var newName by remember { mutableStateOf("") }
     if (open != null) {
@@ -255,6 +255,7 @@ fun MeetingsTab(list: List<Meeting>, open: Meeting?, onOpen: (Meeting?) -> Unit,
                     Text("Takeaways", fontWeight = FontWeight.SemiBold, color = Accent); Spacer(Modifier.height(6.dp))
                     Text(open.minutes, color = Color(0xFFFFD27A))
                 }
+                FollowupSection(open, summarizer)
                 CardBox { Text("Transcript", fontWeight = FontWeight.SemiBold, color = Accent); Spacer(Modifier.height(6.dp)); Text(open.transcript, fontSize = 14.sp) }
                 Spacer(Modifier.height(24.dp))
             }
@@ -318,7 +319,11 @@ fun AskTab(ctx: android.content.Context, engine: Engine, summarizer: Summarizer,
     var thinking by remember { mutableStateOf(false) }
     var listening by remember { mutableStateOf(false) }
     var useMeetings by remember { mutableStateOf(true) }
-    var useWeb by remember { mutableStateOf(false) }
+    val prefs = remember { ctx.getSharedPreferences("notetaker", android.content.Context.MODE_PRIVATE) }
+    var webPref by remember { mutableStateOf(if (prefs.contains("web")) prefs.getBoolean("web", true) else null) }
+    var online by remember { mutableStateOf(isOnline(ctx)) }
+    LaunchedEffect(Unit) { while (true) { online = isOnline(ctx); kotlinx.coroutines.delay(3000) } }
+    val useWeb = online && webPref != false
     val ui = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val state = rememberLazyListState()
     LaunchedEffect(chat.size, thinking) { if (chat.isNotEmpty()) state.animateScrollToItem(chat.size) }
@@ -356,10 +361,10 @@ fun AskTab(ctx: android.content.Context, engine: Engine, summarizer: Summarizer,
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        Header("Assistant", if (useWeb) "Web on: only what you type is sent out." else "Private. Runs on this phone.")
+        Header("Assistant", if (useWeb) "Web on: only the question you type is sent. Notes and audio stay here." else if (!online) "Offline. Everything runs on this phone." else "Private. Runs on this phone.")
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = useMeetings, onClick = { useMeetings = !useMeetings }, label = { Text("My meetings") })
-            FilterChip(selected = useWeb, onClick = { useWeb = !useWeb }, label = { Text(if (useWeb) "Web on" else "Web off") })
+            FilterChip(selected = useWeb, enabled = online, onClick = { webPref = !useWeb; prefs.edit().putBoolean("web", !useWeb).apply() }, label = { Text(if (!online) "Offline" else if (useWeb) "Web on" else "Web off") })
             if (useMeetings && scope != null) FilterChip(selected = true, onClick = { setScope(null) }, label = { Text(scope.title + "  x", maxLines = 1) })
         }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 20.dp, vertical = 8.dp), state = state, verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -381,6 +386,7 @@ fun AskTab(ctx: android.content.Context, engine: Engine, summarizer: Summarizer,
                     if (m.action != null) CardBox {
                         Text(m.action.label, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))
+                        if (m.action.tool == "add_event") OutlinedButton(onClick = { Followup(m.action.json.optString("title"), "", "", m.action.json.optString("details")).shareIcs(ctx) }) { Text(".ics file") }
                         if (m.done) Text("Done", color = Good) else Button(onClick = {
                             try { runAction(ctx, m.action); m.done = true; chat = chat.toList() } catch (e: Exception) { chat = chat + Msg(false, "I could not do that: ${e.message}") }
                         }) { Text("Confirm") }
@@ -447,4 +453,44 @@ fun MoreTab() {
             item { Spacer(Modifier.height(24.dp)) }
         }
     }
+}
+
+@Composable
+fun FollowupSection(m: Meeting, summarizer: Summarizer) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var items by remember(m.id) { mutableStateOf<List<Followup>?>(null) }
+    var busy by remember(m.id) { mutableStateOf(false) }
+    val ui = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    CardBox {
+        Text("Reminders and follow-ups", fontWeight = FontWeight.SemiBold, color = Accent)
+        Text("Finds future tasks and events in this conversation. You review each one before anything is added.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        Spacer(Modifier.height(8.dp))
+        if (items == null) Button(enabled = !busy, onClick = {
+            busy = true
+            thread { val r = try { summarizer.findFollowups(m.transcript, m.id) } catch (e: Throwable) { emptyList() }; ui.post { items = r; busy = false } }
+        }) { Text(if (busy) "Looking..." else "Find follow-ups") }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+        items?.let { list ->
+            if (list.isEmpty()) Text("No future tasks or events found.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            list.forEach { f ->
+                Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel2).padding(12.dp)) {
+                    Text(f.title, fontWeight = FontWeight.SemiBold)
+                    Text(f.whenText, color = Accent, fontSize = 13.sp)
+                    if (f.details.isNotBlank()) Text(f.details, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { try { ctx.startActivity(f.calendarIntent()) } catch (_: Exception) {} }) { Text("Add to calendar") }
+                        OutlinedButton(onClick = { f.shareIcs(ctx) }) { Text(".ics file") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun isOnline(ctx: android.content.Context): Boolean {
+    val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+    return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
 }

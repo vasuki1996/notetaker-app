@@ -68,5 +68,16 @@ class Summarizer(private val ctx: Context, private val store: ModelStore) {
         return ask(sys, user)
     }
 
+    /** Finds future tasks or events someone agreed to. meetingTime anchors words like "tomorrow" or "next Friday". */
+    fun findFollowups(transcript: String, meetingTime: Long): List<Followup> {
+        val ref = java.text.SimpleDateFormat("EEEE, yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(meetingTime))
+        val raw = ask(
+            "You extract follow-ups from a conversation transcript. Output only a JSON array, nothing else.",
+            "The conversation took place on $ref. List every future task, appointment, deadline or event that someone agreed to or mentioned, as a JSON array of objects " +
+                "with keys title, date (yyyy-MM-dd, or empty string if no date was said), time (HH:mm 24-hour, or empty string), details (one short sentence incl. who). " +
+                "Work out relative dates such as 'tomorrow' or 'next Friday' from the conversation date. Do not invent items. If there are none, output [].\n\nConversation:\n" + transcript.take(9000))
+        return Followup.parse(raw)
+    }
+
     fun close() { llm?.close(); llm = null }
 }

@@ -10,8 +10,8 @@ android {
         applicationId = "app.notetaker"
         minSdk = 29
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.9"
+        versionCode = 13
+        versionName = "0.11"
         ndk { abiFilters += "arm64-v8a" }
     }
     buildFeatures { compose = true }

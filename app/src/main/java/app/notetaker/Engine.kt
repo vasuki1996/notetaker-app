@@ -85,6 +85,37 @@ class Engine(private val ctx: Context) {
         }
     }
 
+    // ---- one-shot dictation for the chat box (same on-device ASR) ----
+    private var dictRec: AudioRecord? = null
+    private val dictBuf = ArrayList<FloatArray>()
+    @Volatile private var dictating = false
+    private var dictThread: Thread? = null
+
+    @SuppressLint("MissingPermission")
+    fun startDictation() {
+        load()
+        dictBuf.clear()
+        val minBuf = AudioRecord.getMinBufferSize(SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        dictRec = AudioRecord(MediaRecorder.AudioSource.MIC, SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, SR))
+        dictRec!!.startRecording(); dictating = true
+        dictThread = thread(name = "dict") {
+            val buf = ShortArray(1600)
+            while (dictating) {
+                val n = dictRec!!.read(buf, 0, buf.size)
+                if (n > 0) synchronized(dictBuf) { dictBuf.add(FloatArray(n) { buf[it] / 32768f }) }
+            }
+        }
+    }
+
+    /** Stops dictation and returns the transcript (max about 30 s is used). */
+    fun stopDictation(): String {
+        dictating = false; dictThread?.join()
+        dictRec?.stop(); dictRec?.release(); dictRec = null
+        val all = synchronized(dictBuf) { val out = FloatArray(dictBuf.sumOf { it.size }); var p = 0; for (a in dictBuf) { a.copyInto(out, p); p += a.size }; out }
+        if (all.size < SR / 2) return ""
+        return transcribe(if (all.size > SR * 30) all.copyOfRange(0, SR * 30) else all).trim()
+    }
+
     private fun transcribe(samples: FloatArray): String {
         val r = asr!!
         val s = r.createStream()

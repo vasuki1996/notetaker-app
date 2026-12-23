@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,17 +28,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.concurrent.thread
 
-private val Ink = Color(0xFF0D1117)
-private val Panel = Color(0xFF161B22)
-private val Panel2 = Color(0xFF1F2630)
-private val Accent = Color(0xFF7AA2FF)
+private val Ink = Color(0xFF0E0E10)
+private val Panel = Color(0xFF1A1A1D)
+private val Panel2 = Color(0xFF27272C)
+private val Accent = Color(0xFFFFA400)
+private val AccentDim = Color(0xFF2B2210)
 private val Good = Color(0xFF4ADE80)
-private val Danger = Color(0xFFFF6B6B)
+private val Danger = Color(0xFFE5352B)
 
 private val Scheme = darkColorScheme(
-    primary = Accent, onPrimary = Color(0xFF0B1220), background = Ink, onBackground = Color(0xFFE6EDF3),
-    surface = Panel, onSurface = Color(0xFFE6EDF3), surfaceVariant = Panel2, onSurfaceVariant = Color(0xFF9DA7B3),
-    secondaryContainer = Color(0xFF263449), onSecondaryContainer = Color(0xFFE6EDF3), error = Danger,
+    primary = Accent, onPrimary = Color(0xFF1A1200), background = Ink, onBackground = Color(0xFFE6EDF3),
+    surface = Panel, onSurface = Color(0xFFE6EDF3), surfaceVariant = Panel2, onSurfaceVariant = Color(0xFFA1A1A8),
+    secondaryContainer = Color(0xFF3A2D0E), onSecondaryContainer = Color(0xFFE6EDF3), error = Danger,
 )
 
 class MainActivity : ComponentActivity() {
@@ -86,7 +88,7 @@ fun Root(ctx: android.content.Context) {
                     { m, from, to ->
                         val u = m.copy(lines = m.lines.map { it.replace(from, to) }, minutes = m.minutes.replace(from, to))
                         meetings.save(u); saved = meetings.all(); open = u })
-                2 -> AskTab(summarizer, meetings, saved, askScope) { askScope = it }
+                2 -> AskTab(ctx, engine, summarizer, meetings, saved, askScope) { askScope = it }
                 else -> MoreTab()
             }
         }
@@ -248,7 +250,11 @@ fun MeetingsTab(list: List<Meeting>, open: Meeting?, onOpen: (Meeting?) -> Unit,
                     text = { OutlinedTextField(newName, { newName = it }, singleLine = true, placeholder = { Text("Name") }) },
                     confirmButton = { TextButton(onClick = { if (newName.isNotBlank()) onRename(open, renaming!!, newName.trim()); renaming = null }) { Text("Save") } },
                     dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } })
-                CardBox { Text("Minutes and action points", fontWeight = FontWeight.SemiBold, color = Accent); Spacer(Modifier.height(6.dp)); Text(open.minutes) }
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AccentDim)
+                    .border(1.dp, Accent.copy(alpha = 0.7f), RoundedCornerShape(16.dp)).padding(16.dp)) {
+                    Text("Takeaways", fontWeight = FontWeight.SemiBold, color = Accent); Spacer(Modifier.height(6.dp))
+                    Text(open.minutes, color = Color(0xFFFFD27A))
+                }
                 CardBox { Text("Transcript", fontWeight = FontWeight.SemiBold, color = Accent); Spacer(Modifier.height(6.dp)); Text(open.transcript, fontSize = 14.sp) }
                 Spacer(Modifier.height(24.dp))
             }
@@ -270,53 +276,131 @@ fun MeetingsTab(list: List<Meeting>, open: Meeting?, onOpen: (Meeting?) -> Unit,
     }
 }
 
+data class Msg(val fromUser: Boolean, val text: String, val action: PhoneAction? = null, var done: Boolean = false)
+
+data class PhoneAction(val tool: String, val label: String, val json: org.json.JSONObject)
+
+fun parseAction(raw: String): Pair<String, PhoneAction?> {
+    val i = raw.lastIndexOf("ACTION:")
+    if (i < 0) return raw.trim() to null
+    val text = raw.substring(0, i).trim()
+    return try {
+        val o = org.json.JSONObject(raw.substring(i + 7).trim().lines().first().trim())
+        val label = when (o.getString("tool")) {
+            "set_alarm" -> "Set alarm for %02d:%02d".format(o.getInt("hour"), o.getInt("minute")) + (o.optString("label").takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
+            "set_timer" -> "Start a ${o.getInt("seconds") / 60} min ${o.getInt("seconds") % 60} s timer"
+            "add_event" -> "Add to calendar: " + o.getString("title")
+            else -> return text to null
+        }
+        (text.ifBlank { "Okay." }) to PhoneAction(o.getString("tool"), label, o)
+    } catch (e: Exception) { raw.substring(0, i).trim() to null }
+}
+
+fun runAction(ctx: android.content.Context, a: PhoneAction) {
+    val o = a.json
+    val intent = when (a.tool) {
+        "set_alarm" -> android.content.Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
+            .putExtra(android.provider.AlarmClock.EXTRA_HOUR, o.getInt("hour")).putExtra(android.provider.AlarmClock.EXTRA_MINUTES, o.getInt("minute"))
+            .putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, o.optString("label")).putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+        "set_timer" -> android.content.Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
+            .putExtra(android.provider.AlarmClock.EXTRA_LENGTH, o.getInt("seconds")).putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, o.optString("label"))
+            .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+        else -> android.content.Intent(android.content.Intent.ACTION_INSERT).setData(android.provider.CalendarContract.Events.CONTENT_URI)
+            .putExtra(android.provider.CalendarContract.Events.TITLE, o.optString("title")).putExtra(android.provider.CalendarContract.Events.DESCRIPTION, o.optString("details"))
+    }
+    ctx.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
 @Composable
-fun AskTab(summarizer: Summarizer, meetings: MeetingStore, saved: List<Meeting>, scope: Meeting?, setScope: (Meeting?) -> Unit) {
-    var chat by remember { mutableStateOf(listOf<Chat>()) }
+fun AskTab(ctx: android.content.Context, engine: Engine, summarizer: Summarizer, meetings: MeetingStore, saved: List<Meeting>, scope: Meeting?, setScope: (Meeting?) -> Unit) {
+    var chat by remember { mutableStateOf(listOf<Msg>()) }
     var input by remember { mutableStateOf("") }
     var thinking by remember { mutableStateOf(false) }
+    var listening by remember { mutableStateOf(false) }
+    var useMeetings by remember { mutableStateOf(true) }
     val ui = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val state = rememberLazyListState()
-    LaunchedEffect(chat.size) { if (chat.isNotEmpty()) state.animateScrollToItem(chat.size - 1) }
+    LaunchedEffect(chat.size, thinking) { if (chat.isNotEmpty()) state.animateScrollToItem(chat.size) }
 
     fun send(q: String) {
         if (q.isBlank() || thinking) return
         input = ""; thinking = true
-        val hist = chat.map { it.q to it.a }
+        val hist = chat.filter { it.text.isNotBlank() }.chunked(2).filter { it.size == 2 }.map { it[0].text to it[1].text }
+        chat = chat + Msg(true, q)
         thread {
-            val a = try {
-                if (saved.isEmpty()) "There are no saved meetings yet. Record one first."
-                else summarizer.answer(q, meetings.context(q, scope), hist)
+            val reply = try {
+                val notes = if (useMeetings && saved.isNotEmpty()) meetings.context(q, scope) else null
+                summarizer.chat(q, hist, notes)
             } catch (e: Throwable) { "Error: ${e.message}" }
-            ui.post { chat = chat + Chat(q, a); thinking = false }
+            val (text, act) = parseAction(reply)
+            ui.post { chat = chat + Msg(false, text, act); thinking = false }
         }
+    }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) { listening = true; thread { engine.startDictation() } }
+    }
+    fun micTap() {
+        if (listening) {
+            listening = false; thinking = true
+            thread {
+                val t = try { engine.stopDictation() } catch (e: Throwable) { "" }
+                ui.post { thinking = false; if (t.isNotBlank()) send(t) }
+            }
+        } else askMic.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        Header("Ask", "Answers come from your saved meetings, on this phone.")
+        Header("Assistant", "Private. Runs on this phone.")
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = scope == null, onClick = { setScope(null) }, label = { Text("All meetings") })
-            if (scope != null) FilterChip(selected = true, onClick = { }, label = { Text(scope.title, maxLines = 1) })
+            FilterChip(selected = useMeetings, onClick = { useMeetings = !useMeetings }, label = { Text("My meetings") })
+            if (useMeetings && scope != null) FilterChip(selected = true, onClick = { setScope(null) }, label = { Text(scope.title + "  x", maxLines = 1) })
         }
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 20.dp, vertical = 8.dp), state = state, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 20.dp, vertical = 8.dp), state = state, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (chat.isEmpty()) item {
-                Text("Try: What did we decide? / What are my action items? / Who said what about the budget?",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            items(chat) { c ->
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.align(Alignment.End).clip(RoundedCornerShape(14.dp)).background(Color(0xFF263449)).padding(12.dp)) { Text(c.q) }
-                    CardBox { Text(c.a) }
+                Column(Modifier.padding(top = 24.dp)) {
+                    Text("How can I help?", fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(12.dp))
+                    listOf("What did we decide last time?", "What are my action items?", "Set an alarm for 6:30 tomorrow", "Start a 10 minute timer").forEach { t ->
+                        Box(Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(50)).background(Panel2).clickable { send(t) }.padding(horizontal = 16.dp, vertical = 10.dp)) { Text(t, fontSize = 14.sp) }
+                    }
                 }
             }
-            if (thinking) item { Text("Thinking on the phone...", color = Accent) }
+            items(chat) { m ->
+                if (m.fromUser) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    Box(Modifier.clip(RoundedCornerShape(18.dp)).background(Panel2).padding(horizontal = 14.dp, vertical = 10.dp)) { Text(m.text) }
+                } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(m.text)
+                    if (m.action != null) CardBox {
+                        Text(m.action.label, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(8.dp))
+                        if (m.done) Text("Done", color = Good) else Button(onClick = {
+                            try { runAction(ctx, m.action); m.done = true; chat = chat.toList() } catch (e: Exception) { chat = chat + Msg(false, "I could not do that: ${e.message}") }
+                        }) { Text("Confirm") }
+                    }
+                }
+            }
+            if (thinking) item { Text(if (listening) "Listening..." else "Thinking on the phone...", color = Accent) }
         }
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(input, { input = it }, Modifier.weight(1f), placeholder = { Text("Ask about your meetings") }, singleLine = true)
-            Spacer(Modifier.width(8.dp))
-            Button(onClick = { send(input) }, enabled = !thinking) { Text("Send") }
+        Row(Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(28.dp)).background(Panel2).padding(start = 18.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            BasicInput(input, { input = it }, if (listening) "Listening... tap the mic to send" else "Ask anything", Modifier.weight(1f))
+            Box(Modifier.size(44.dp).clip(CircleShape).background(if (listening) Danger else Panel).clickable { micTap() }, contentAlignment = Alignment.Center) {
+                Text(if (listening) "Stop" else "Mic", fontSize = 11.sp, color = if (listening) Color.White else Accent)
+            }
+            Spacer(Modifier.width(6.dp))
+            Box(Modifier.size(44.dp).clip(CircleShape).background(Accent).clickable { send(input) }, contentAlignment = Alignment.Center) {
+                Text("Go", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1A1200))
+            }
         }
     }
+}
+
+@Composable
+fun BasicInput(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier) {
+    androidx.compose.foundation.text.BasicTextField(value, onChange, modifier = modifier.padding(vertical = 10.dp), singleLine = false, maxLines = 4,
+        textStyle = androidx.compose.ui.text.TextStyle(color = Color(0xFFE6EDF3), fontSize = 16.sp),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(Accent),
+        decorationBox = { inner -> if (value.isEmpty()) Text(hint, color = Color(0xFFA1A1A8), fontSize = 16.sp); inner() })
 }
 
 data class Soon(val title: String, val body: String, val tag: String)
@@ -343,7 +427,7 @@ fun MoreTab() {
                 CardBox {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(m.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF263449)).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                        Box(Modifier.clip(RoundedCornerShape(50)).background(Panel2).padding(horizontal = 10.dp, vertical = 4.dp)) {
                             Text("Coming soon", fontSize = 11.sp, color = Accent)
                         }
                     }

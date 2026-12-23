@@ -1,0 +1,137 @@
+package app.notetaker
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import com.k2fsa.sherpa.onnx.*
+import java.util.concurrent.LinkedBlockingQueue
+import kotlin.concurrent.thread
+
+const val SR = 16000
+
+data class Utterance(val start: Float, val end: Float, val text: String, var speaker: Int = -1)
+
+/** Records the mic, transcribes speech live, and labels speakers after stop. All on device. */
+class Engine(private val ctx: Context) {
+    private val store = ModelStore(ctx)
+    private var vad: Vad? = null
+    private var asr: OfflineRecognizer? = null
+    private val audio = ArrayList<FloatArray>()
+    private var recorder: AudioRecord? = null
+    @Volatile private var running = false
+    private var recThread: Thread? = null
+    private var asrThread: Thread? = null
+    private val q = LinkedBlockingQueue<SpeechSegment>()
+    private val done = SpeechSegment(-1, FloatArray(0))
+    val utterances = ArrayList<Utterance>()
+
+    var onLive: (List<Utterance>) -> Unit = {}
+
+    fun load() {
+        if (asr != null) return
+        asr = OfflineRecognizer(null, OfflineRecognizerConfig(
+            featConfig = FeatureConfig(sampleRate = SR, featureDim = 80),
+            modelConfig = OfflineModelConfig(
+                whisper = OfflineWhisperModelConfig(
+                    encoder = store.path("whisper-enc"),
+                    decoder = store.path("whisper-dec"),
+                    language = "", task = "transcribe"),
+                tokens = store.path("whisper-tokens"),
+                numThreads = 4, modelType = "whisper")))
+        vad = Vad(null, VadModelConfig(
+            sileroVadModelConfig = SileroVadModelConfig(
+                model = store.path("vad"), threshold = 0.5f,
+                minSilenceDuration = 0.5f, minSpeechDuration = 0.25f,
+                windowSize = 512, maxSpeechDuration = 20f),
+            sampleRate = SR, numThreads = 1))
+    }
+
+    @SuppressLint("MissingPermission")
+    fun start() {
+        load()
+        synchronized(audio) { audio.clear() }; utterances.clear(); q.clear(); vad!!.reset()
+        val minBuf = AudioRecord.getMinBufferSize(SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        recorder = AudioRecord(MediaRecorder.AudioSource.MIC, SR, AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, SR))
+        recorder!!.startRecording()
+        running = true
+        asrThread = thread(name = "asr") {
+            while (true) {
+                val seg = q.take()
+                if (seg === done) break
+                val text = transcribe(seg.samples)
+                if (text.isNotBlank()) {
+                    val s = seg.start / SR.toFloat()
+                    synchronized(utterances) { utterances.add(Utterance(s, s + seg.samples.size / SR.toFloat(), text.trim())) }
+                    onLive(synchronized(utterances) { utterances.toList() })
+                }
+            }
+        }
+        recThread = thread(name = "rec") {
+            val buf = ShortArray(1600)
+            while (running) {
+                val n = recorder!!.read(buf, 0, buf.size)
+                if (n <= 0) continue
+                val f = FloatArray(n) { buf[it] / 32768f }
+                synchronized(audio) { audio.add(f) }
+                val v = vad!!
+                // feed VAD in 512-sample windows via internal buffering
+                v.acceptWaveform(f)
+                while (!v.empty()) { q.put(v.front()); v.pop() }
+            }
+        }
+    }
+
+    private fun transcribe(samples: FloatArray): String {
+        val r = asr!!
+        val s = r.createStream()
+        s.acceptWaveform(samples, SR)
+        r.decode(s)
+        val text = r.getResult(s).text
+        s.release()
+        return text
+    }
+
+    /** Stops, finishes pending speech, then labels speakers. Returns utterances with speaker ids. */
+    fun stop(): List<Utterance> {
+        running = false
+        recThread?.join()
+        recorder?.stop(); recorder?.release(); recorder = null
+        vad!!.flush()
+        while (!vad!!.empty()) { q.put(vad!!.front()); vad!!.pop() }
+        q.put(done)
+        asrThread?.join()
+        val list = synchronized(utterances) { utterances.sortedBy { it.start } }
+        label(list)
+        return list
+    }
+
+    private fun label(list: List<Utterance>) {
+        if (list.isEmpty()) return
+        val all = synchronized(audio) {
+            val total = audio.sumOf { it.size }
+            val out = FloatArray(total); var p = 0
+            for (a in audio) { a.copyInto(out, p); p += a.size }
+            out
+        }
+        val diar = OfflineSpeakerDiarization(null, OfflineSpeakerDiarizationConfig(
+            segmentation = OfflineSpeakerSegmentationModelConfig(
+                pyannote = OfflineSpeakerSegmentationPyannoteModelConfig(store.path("seg")),
+                numThreads = 2),
+            embedding = SpeakerEmbeddingExtractorConfig(model = store.path("spk"), numThreads = 2),
+            clustering = FastClusteringConfig(numClusters = -1, threshold = 0.6f),
+            minDurationOn = 0.3f, minDurationOff = 0.5f))
+        val segs = diar.process(all)
+        diar.release()
+        for (u in list) {
+            val per = HashMap<Int, Float>()
+            for (s in segs) {
+                val ov = minOf(u.end, s.end) - maxOf(u.start, s.start)
+                if (ov > 0) per[s.speaker] = (per[s.speaker] ?: 0f) + ov
+            }
+            u.speaker = per.maxByOrNull { it.value }?.key ?: -1
+        }
+    }
+}

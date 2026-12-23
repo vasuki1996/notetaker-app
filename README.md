@@ -15,7 +15,18 @@ The phone microphone stands in for the glasses microphone.
 - **Meetings:** every recording is saved on the phone only.
 - **Ask:** chat about one meeting or all meetings. Answers use only your saved notes.
 - **Assistant:** chat with voice input, general questions, and phone actions (alarm, timer, calendar) behind a confirm card. Optional web lookup with cited sources.
-- **More:** the roadmap, shown as "Coming soon" cards (web lookup, sync, dashboard, reminders, glasses capture...).
+- **Follow-ups:** review reminders found in a meeting, add them to your calendar, export an .ics file, or share a recap to WhatsApp (nothing is sent until you tap send in WhatsApp). The phone can also read the minutes aloud.
+- **Privacy lock:** optional fingerprint or screen lock when the app opens. It hides the screens; it does not encrypt the stored data.
+- **More:** settings and the roadmap, shown as "Coming soon" cards (sync, dashboard, play the moment, voices I know, glasses capture...).
+
+## Web lookup (optional)
+It turns on when the phone has working internet and can be switched off. It is for live facts: weather (Open-Meteo), news (Google News), crypto, exchange rates and index quotes (CoinGecko, open.er-api.com, Yahoo Finance), and general search (DuckDuckGo, then the result pages are read). What leaves the phone is the question you typed, or the search text you approved when a search draws on a meeting. Audio and notes are never sent.
+
+## Storage
+Meetings and chats live in a SQLite database in the app's private storage. Updates keep it, and old data is migrated, never dropped. Always update with `adb install -r`, and sign every build with the same key, or Android makes you uninstall and the data is lost. Cloud backup is off.
+
+## Build
+`gradle assembleDebug` (JDK 17, Android SDK 35). The sherpa-onnx native libraries are included under `app/src/main/jniLibs`.
 
 ## On-device stack (no cloud calls)
 | Step | Model | Runtime |

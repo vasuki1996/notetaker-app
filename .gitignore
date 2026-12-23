@@ -2,3 +2,7 @@ build/
 .gradle/
 local.properties
 *.apk
+.kotlin/
+*.keystore
+*.jks
+.env

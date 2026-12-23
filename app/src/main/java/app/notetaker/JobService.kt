@@ -24,7 +24,7 @@ class JobService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("job", "Working", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(this, "job").setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle("Notetaker")
+        return NotificationCompat.Builder(this, "job").setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle("Rekaton")
             .setContentText(text).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopIntent(this))
             .setProgress(100, pct.coerceAtLeast(0), pct < 0).build()
@@ -42,7 +42,7 @@ class JobService : Service() {
         fun update(text: String, pct: Int) {
             val nm = appCtx.getSystemService(NotificationManager::class.java)
             val open = PendingIntent.getActivity(appCtx, 0, Intent(appCtx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-            nm.notify(3, NotificationCompat.Builder(appCtx, "job").setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle("Notetaker")
+            nm.notify(3, NotificationCompat.Builder(appCtx, "job").setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle("Rekaton")
                 .setContentText(text).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open)
                 .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopIntent(appCtx)).setProgress(100, pct, false).build())
         }

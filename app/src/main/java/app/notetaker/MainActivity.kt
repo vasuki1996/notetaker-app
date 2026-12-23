@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
             try {
                 val km = getSystemService(android.app.KeyguardManager::class.java)
                 if (!km.isDeviceSecure) { sp.edit().putBoolean("lock", false).putBoolean("lock_trying", false).apply(); prompting = false; locked.value = false; return@post }
-                val b = android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Unlock Notetaker")
+                val b = android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Unlock Rekaton")
                 if (android.os.Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
                 else @Suppress("DEPRECATION") b.setDeviceCredentialAllowed(true)
                 b.build().authenticate(android.os.CancellationSignal(), mainExecutor, object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = Scheme) { Surface(Modifier.fillMaxSize(), color = Ink) {
                 if (locked.value) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Notetaker is locked", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Rekaton is locked", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(16.dp))
                     Button(onClick = { unlock() }) { Text("Unlock") }
                 } else Root(applicationContext)
@@ -182,7 +182,7 @@ fun Setup(store: ModelStore, onReady: () -> Unit) {
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp).verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(24.dp))
         androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.logo), contentDescription = null, modifier = Modifier.size(88.dp))
-        Text("Offline Notetaker", fontSize = 32.sp, fontWeight = FontWeight.Bold)
+        Text("Rekaton", fontSize = 32.sp, fontWeight = FontWeight.Bold)
         Text("Meetings, conversations and chats turned into notes, who said what, and action points. Everything runs on this phone.",
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(24.dp))
@@ -282,7 +282,7 @@ fun MeetingsTab(summarizer: Summarizer, list: List<Meeting>, open: Meeting?, onO
                 val rctx = androidx.compose.ui.platform.LocalContext.current
                 if (open.minutes.isNotBlank() && !open.minutes.startsWith("(cancelled)")) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
-                        val msg = "Recap: " + open.title + "\n\n" + open.minutes.replace(Regex("[#*]+"), "").trim().take(3000) + "\n\n(Written on my phone with Notetaker, nothing left the device)"
+                        val msg = "Recap: " + open.title + "\n\n" + open.minutes.replace(Regex("[#*]+"), "").trim().take(3000) + "\n\n(Written on my phone with Rekaton, nothing left the device)"
                         val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, msg)
                         try { rctx.startActivity(android.content.Intent(i).setPackage("com.whatsapp").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         catch (_: Exception) { rctx.startActivity(android.content.Intent.createChooser(i, "Share recap").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }

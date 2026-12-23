@@ -31,7 +31,7 @@ data class Followup(val title: String, val date: String, val time: String, val d
     fun ics(): String {
         fun esc(t: String) = t.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
         val stamp = SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
-        val sb = StringBuilder("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Offline Notetaker//EN\r\nBEGIN:VEVENT\r\n")
+        val sb = StringBuilder("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Rekaton//EN\r\nBEGIN:VEVENT\r\n")
         sb.append("UID:${UUID.randomUUID()}@notetaker\r\nDTSTAMP:$stamp\r\n")
         val d = date.replace("-", "")
         if (date.isNotBlank()) {

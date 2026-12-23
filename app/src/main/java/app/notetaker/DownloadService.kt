@@ -19,7 +19,7 @@ class DownloadService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("dl", "Model download", NotificationManager.IMPORTANCE_LOW))
         fun note(text: String, pct: Int) = NotificationCompat.Builder(this, "dl")
-            .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("Notetaker models")
+            .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("Rekaton models")
             .setContentText(text).setOnlyAlertOnce(true).setOngoing(true)
             .setProgress(100, pct.coerceAtLeast(0), pct < 0).build()
         val first = note("Starting...", -1)

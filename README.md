@@ -1,4 +1,4 @@
-# Offline Notetaker
+# Rekaton (offline notetaker)
 
 A private notetaker for people who wear Lenskart smart glasses and talk to people all day: doctors, landlords,
 classes, family plans and work meetings, often in Hinglish. It records, transcribes, says who spoke,

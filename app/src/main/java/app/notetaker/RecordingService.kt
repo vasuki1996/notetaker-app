@@ -15,7 +15,7 @@ class RecordingService : Service() {
         nm.createNotificationChannel(NotificationChannel("rec", "Recording", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(this, "rec").setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Notetaker is recording").setContentText("Audio stays on this phone. Tap to open.")
+            .setContentTitle("Rekaton is recording").setContentText("Audio stays on this phone. Tap to open.")
             .setContentIntent(open).setOngoing(true).build()
         if (android.os.Build.VERSION.SDK_INT >= 30)
             startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(2, n)

@@ -410,8 +410,19 @@ fun AskTab(ctx: android.content.Context, engine: Engine, saved: List<Meeting>, s
     }
 
     Column(Modifier.fillMaxSize()) {
-        Header("Assistant", if (useWeb) "Web on: only the question you type is sent. Notes and audio stay here." else if (!online) "Offline. Everything runs on this phone." else "Private. Runs on this phone.")
         var showHist by remember { mutableStateOf(false) }
+        Box(Modifier.fillMaxWidth()) {
+            Box(Modifier.padding(start = 44.dp, end = 44.dp)) { Header("Assistant", if (useWeb) "Web on: only the question you type is sent. Notes and audio stay here." else if (!online) "Offline. Everything runs on this phone." else "Private. Runs on this phone.") }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(Panel2).clickable { Core.newChat() }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Add, contentDescription = "New chat", tint = Accent)
+                }
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.size(40.dp).clip(CircleShape).background(Panel2).clickable { showHist = true }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.History, contentDescription = "Chat history", tint = Accent)
+                }
+            }
+        }
         if (showHist) {
             val rows = remember(showHist, chat.size) { Core.archivedChats() }
             AlertDialog(onDismissRequest = { showHist = false }, title = { Text("Earlier chats") },
@@ -421,10 +432,6 @@ fun AskTab(ctx: android.content.Context, engine: Engine, saved: List<Meeting>, s
                         Text("Delete", color = Danger, modifier = Modifier.clickable { Core.deleteArchived(r.first); showHist = false })
                     } } } },
                 confirmButton = { TextButton(onClick = { showHist = false }) { Text("Close") } })
-        }
-        Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AssistChip(onClick = { Core.newChat() }, label = { Text("New chat") })
-            AssistChip(onClick = { showHist = true }, label = { Text("History") })
         }
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = useMeetings, onClick = { useMeetings = !useMeetings }, label = { Text("My meetings") })

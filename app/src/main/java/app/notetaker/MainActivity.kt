@@ -46,8 +46,11 @@ private val Scheme = darkColorScheme(
 )
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() { super.onStart(); Core.foreground = true }
+    override fun onStop() { super.onStop(); Core.foreground = false }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Core.init(applicationContext)
         setContent { MaterialTheme(colorScheme = Scheme) { Surface(Modifier.fillMaxSize(), color = Ink) { Root(applicationContext) } } }
     }
 }
@@ -59,18 +62,20 @@ data class Chat(val q: String, val a: String)
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun Root(ctx: android.content.Context) {
-    val store = remember { ModelStore(ctx) }
-    val meetings = remember { MeetingStore(ctx) }
+    val store = Core.store
+    val meetings = Core.meetings
     var ready by remember { mutableStateOf(store.ready()) }
     var tab by remember { mutableIntStateOf(0) }
-    var saved by remember { mutableStateOf(meetings.all()) }
+    val saved = Core.saved.value
     var open by remember { mutableStateOf<Meeting?>(null) }
     var askScope by remember { mutableStateOf<Meeting?>(null) }
 
     if (!ready) { Setup(store) { ready = true }; return }
 
-    val engine = remember { Engine(ctx) }
-    val summarizer = remember { Summarizer(ctx, store) }
+    val engine = Core.engine
+    val summarizer = Core.summarizer
+    val fresh = Core.justSaved.value
+    LaunchedEffect(fresh) { if (fresh != null) { open = fresh; tab = 1; Core.justSaved.value = null } }
 
     Scaffold(
         containerColor = Ink,
@@ -89,13 +94,13 @@ fun Root(ctx: android.content.Context) {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                0 -> RecordTab(ctx, engine, summarizer, meetings) { m -> saved = meetings.all(); open = m; tab = 1 }
-                1 -> MeetingsTab(summarizer, saved, open, { open = it }, { m -> meetings.delete(m.id); saved = meetings.all(); open = null },
+                0 -> RecordTab(ctx, engine)
+                1 -> MeetingsTab(summarizer, saved, open, { open = it }, { m -> meetings.delete(m.id); Core.saved.value = meetings.all(); open = null },
                     { m -> askScope = m; tab = 2 },
                     { m, from, to ->
                         val u = m.copy(lines = m.lines.map { it.replace(from, to) }, minutes = m.minutes.replace(from, to))
-                        meetings.save(u); saved = meetings.all(); open = u })
-                2 -> AskTab(ctx, engine, summarizer, meetings, saved, askScope, { askScope = it }, { store.llmKey = "llm-qwen"; summarizer.reset(); ready = store.ready() })
+                        meetings.save(u); Core.saved.value = meetings.all(); open = u })
+                2 -> AskTab(ctx, engine, saved, askScope, { askScope = it }, { store.llmKey = "llm-qwen"; summarizer.reset(); ready = store.ready() })
                 else -> MoreTab()
             }
         }
@@ -167,11 +172,11 @@ fun Setup(store: ModelStore, onReady: () -> Unit) {
 }
 
 @Composable
-fun RecordTab(ctx: android.content.Context, engine: Engine, summarizer: Summarizer, meetings: MeetingStore, onSaved: (Meeting) -> Unit) {
+fun RecordTab(ctx: android.content.Context, engine: Engine) {
     var recording by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Ready. Works fully offline.") }
     var live by remember { mutableStateOf(listOf<Utterance>()) }
+    val busy = Core.postActive.value
     val ui = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val listState = rememberLazyListState()
     LaunchedEffect(live.size) { if (live.isNotEmpty()) listState.animateScrollToItem(live.size - 1) }
@@ -185,24 +190,7 @@ fun RecordTab(ctx: android.content.Context, engine: Engine, summarizer: Summariz
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) begin() else status = "Microphone permission is needed."
     }
-    fun finish() {
-        recording = false; busy = true; status = "Working out who spoke..."
-        val svcCtx = ctx
-        thread {
-            try {
-                val list = engine.stop()
-                RecordingService.stop(svcCtx)
-                val names = list.map { it.speaker }.filter { it >= 0 }.distinct().sorted()
-                val lines = list.map { "[${mmss(it.start)}] Speaker ${if (it.speaker >= 0) names.indexOf(it.speaker) + 1 else "?"}: ${it.text}" }
-                if (lines.isEmpty()) { ui.post { status = "No speech detected."; busy = false }; return@thread }
-                val minutes = summarizer.summarize(lines.joinToString("\n")) { s -> ui.post { status = s } }
-                val now = System.currentTimeMillis()
-                val m = Meeting(now, "Meeting " + java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(now)), lines, minutes)
-                meetings.save(m)
-                ui.post { busy = false; status = "Saved."; onSaved(m) }
-            } catch (e: Throwable) { ui.post { status = "Error: ${e.message}"; busy = false } }
-        }
-    }
+    fun finish() { recording = false; status = "Processing in the background. You can use other apps."; Core.finishMeeting() }
 
     Column(Modifier.fillMaxSize()) {
         Header("Record", "Private by design. Audio never leaves this phone.")
@@ -215,11 +203,14 @@ fun RecordTab(ctx: android.content.Context, engine: Engine, summarizer: Summariz
             }
             Spacer(Modifier.width(16.dp))
             Column {
-                Text(if (recording) "Tap to stop and write notes" else if (busy) "Please wait" else "Tap to start", fontWeight = FontWeight.SemiBold)
-                Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                Text(if (recording) "Tap to stop and write notes" else if (busy) "Writing your notes" else "Tap to start", fontWeight = FontWeight.SemiBold)
+                Text(if (busy) Core.postText.value else status, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             }
         }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(20.dp))
+        if (busy) Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+            LinearProgressIndicator(progress = { Core.postPct.floatValue }, modifier = Modifier.fillMaxWidth())
+            Text("${(Core.postPct.floatValue * 100).toInt()}%  You can switch apps. We will notify you when it is ready.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Spacer(Modifier.height(12.dp))
         Text("Live transcript", Modifier.padding(horizontal = 20.dp), fontWeight = FontWeight.SemiBold)
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 8.dp), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -320,14 +311,16 @@ fun runAction(ctx: android.content.Context, a: PhoneAction) {
 }
 
 @Composable
-fun AskTab(ctx: android.content.Context, engine: Engine, summarizer: Summarizer, meetings: MeetingStore, saved: List<Meeting>, scope: Meeting?, setScope: (Meeting?) -> Unit, useFastModel: () -> Unit) {
-    var chat by remember { mutableStateOf(listOf<Msg>()) }
+fun AskTab(ctx: android.content.Context, engine: Engine, saved: List<Meeting>, scope: Meeting?, setScope: (Meeting?) -> Unit, useFastModel: () -> Unit) {
+    val chat = Core.chat
     var input by remember { mutableStateOf("") }
-    var thinking by remember { mutableStateOf(false) }
-    var streaming by remember { mutableStateOf("") }
-    var stage by remember { mutableStateOf("") }
+    var dictating by remember { mutableStateOf(false) }
+    val thinking = Core.chatBusy.value || dictating
+    val streaming = Core.chatStreaming.value
+    val stage = Core.chatStage.value
     var waited by remember { mutableIntStateOf(0) }
     LaunchedEffect(thinking) { waited = 0; while (thinking) { kotlinx.coroutines.delay(1000); waited++ } }
+    val busyChat = Core.chatBusy.value
     var listening by remember { mutableStateOf(false) }
     var useMeetings by remember { mutableStateOf(true) }
     val prefs = remember { ctx.getSharedPreferences("notetaker", android.content.Context.MODE_PRIVATE) }
@@ -341,36 +334,18 @@ fun AskTab(ctx: android.content.Context, engine: Engine, summarizer: Summarizer,
 
     fun send(q: String) {
         if (q.isBlank() || thinking) return
-        input = ""; thinking = true
-        val hist = chat.filter { it.text.isNotBlank() }.chunked(2).filter { it.size == 2 }.map { it[0].text to it[1].text }
-        chat = chat + Msg(true, q)
-        thread {
-            var srcs = emptyList<String>()
-            val reply = try {
-                val notes = if (useMeetings && saved.isNotEmpty()) meetings.context(q, scope) else null
-                val webNow = useWeb && needsWeb(q)
-                ui.post { stage = if (webNow) "Searching the web..." else if (useMeetings && saved.isNotEmpty()) "Reading your meetings..." else "Thinking..." }
-                val hits = if (webNow) WebLookup.search(q) else emptyList()
-                val web = if (webNow) (if (hits.isEmpty()) "No web results found." else hits.joinToString("\n\n") { "[${it.title}] ${it.text}" }) else null
-                srcs = hits.map { it.title + (if (it.url.isNotBlank()) " - " + it.url else "") }
-                ui.post { stage = "Writing the answer on your phone..." }
-                summarizer.onPartial = { t -> ui.post { streaming = parseAction(t).first } }
-                summarizer.chat(q, hist, notes, web)
-            } catch (e: Throwable) { "Error: ${e.message}" }
-            val (text, act) = parseAction(reply)
-            val used = srcs
-            ui.post { chat = chat + Msg(false, text, act, sources = used); thinking = false; streaming = ""; stage = "" }
-        }
+        input = ""
+        Core.sendChat(q, useMeetings, scope, useWeb)
     }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) { listening = true; thread { engine.startDictation() } }
     }
     fun micTap() {
         if (listening) {
-            listening = false; thinking = true
+            listening = false; dictating = true
             thread {
                 val t = try { engine.stopDictation() } catch (e: Throwable) { "" }
-                ui.post { thinking = false; if (t.isNotBlank()) send(t) }
+                ui.post { dictating = false; if (t.isNotBlank()) send(t) }
             }
         } else askMic.launch(Manifest.permission.RECORD_AUDIO)
     }
@@ -403,7 +378,7 @@ fun AskTab(ctx: android.content.Context, engine: Engine, summarizer: Summarizer,
                         Spacer(Modifier.height(8.dp))
                         if (m.action.tool == "add_event") OutlinedButton(onClick = { Followup(m.action.json.optString("title"), "", "", m.action.json.optString("details")).shareIcs(ctx) }) { Text(".ics file") }
                         if (m.done) Text("Done", color = Good) else Button(onClick = {
-                            try { runAction(ctx, m.action); m.done = true; chat = chat.toList() } catch (e: Exception) { chat = chat + Msg(false, "I could not do that: ${e.message}") }
+                            try { runAction(ctx, m.action); Core.markDone(chat.indexOf(m)) } catch (e: Exception) { chat.add(Msg(false, "I could not do that: ${e.message}")) }
                         }) { Text("Confirm") }
                     }
                 }

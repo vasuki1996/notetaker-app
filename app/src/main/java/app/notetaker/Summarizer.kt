@@ -28,17 +28,21 @@ class Summarizer(private val ctx: Context, private val store: ModelStore) {
         return sb.toString().trim()
     }
 
-    fun summarize(transcript: String, onStatus: (String) -> Unit): String {
+    fun summarize(transcript: String, onStatus: (String) -> Unit, onFrac: (Float) -> Unit = {}): String {
         val chunks = transcript.lines().fold(mutableListOf(StringBuilder())) { acc, line ->
             if (acc.last().length + line.length > 5000) acc.add(StringBuilder())
             acc.last().appendLine(line); acc
         }.map { it.toString() }
+        val steps = (if (chunks.size > 1) chunks.size else 0) + 1
+        var step = 0
+        fun track(expected: Int) { onPartial = { t -> onFrac((step + (t.length / expected.toFloat()).coerceAtMost(0.95f)) / steps) } }
         val notes = chunks.mapIndexed { i, c ->
             onStatus("Reading part ${i + 1} of ${chunks.size}...")
-            if (chunks.size == 1) c else ask(
+            if (chunks.size == 1) c else { track(900); ask(
                 "You take careful notes of conversations. Be factual; never invent details.",
-                "Part ${i + 1} of a conversation transcript. List the key points, decisions, and tasks with owner and deadline if said.\n\n$c")
+                "Part ${i + 1} of a conversation transcript. List the key points, decisions, and tasks with owner and deadline if said.\n\n$c").also { step++ } }
         }.joinToString("\n\n")
+        track(1200)
         onStatus("Writing minutes of meeting...")
         return ask(
             "You write minutes of meeting from a speech-to-text transcript. Rules: use only facts that are in the transcript. " +

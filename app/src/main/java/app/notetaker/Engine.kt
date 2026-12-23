@@ -127,7 +127,7 @@ class Engine(private val ctx: Context) {
     }
 
     /** Stops, finishes pending speech, then labels speakers. Returns utterances with speaker ids. */
-    fun stop(): List<Utterance> {
+    fun stop(onProgress: (Float) -> Unit = {}): List<Utterance> {
         running = false
         recThread?.join()
         recorder?.stop(); recorder?.release(); recorder = null
@@ -136,11 +136,11 @@ class Engine(private val ctx: Context) {
         q.put(done)
         asrThread?.join()
         val list = synchronized(utterances) { utterances.sortedBy { it.start } }
-        label(list)
+        label(list, onProgress)
         return list
     }
 
-    private fun label(list: List<Utterance>) {
+    private fun label(list: List<Utterance>, onProgress: (Float) -> Unit) {
         if (list.isEmpty()) return
         val all = synchronized(audio) {
             val total = audio.sumOf { it.size }
@@ -155,7 +155,7 @@ class Engine(private val ctx: Context) {
             embedding = SpeakerEmbeddingExtractorConfig(model = store.path("spk"), numThreads = 2),
             clustering = FastClusteringConfig(numClusters = -1, threshold = 0.6f),
             minDurationOn = 0.3f, minDurationOff = 0.5f))
-        val segs = diar.process(all)
+        val segs = diar.processWithCallback(all, { done, total, _ -> onProgress(done.toFloat() / maxOf(total, 1)); 0 })
         diar.release()
         for (u in list) {
             val per = HashMap<Int, Float>()

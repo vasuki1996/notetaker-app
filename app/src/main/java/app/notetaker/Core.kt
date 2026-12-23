@@ -115,7 +115,49 @@ object Core {
         }
     }
 
-    fun clearChat() { chat.clear(); saveChat() }
+    private fun chatJson(): String {
+        val a = org.json.JSONArray()
+        chat.filter { it.pendingQuery == null && it.text.isNotBlank() }.forEach { a.put(org.json.JSONObject().put("u", it.fromUser).put("t", it.text).put("s", org.json.JSONArray(it.sources))) }
+        return a.toString()
+    }
+
+    private fun archiveCurrent() {
+        val firstQ = chat.firstOrNull { it.fromUser }?.text ?: return
+        try { meetings.archiveChat(firstQ.take(60), chatJson()) } catch (_: Exception) {}
+    }
+
+    fun newChat() { if (chatBusy.value) return; archiveCurrent(); chat.clear(); saveChat() }
+
+    fun restoreChat(id: Long) {
+        if (chatBusy.value) return
+        val row = meetings.archives().firstOrNull { it.first == id } ?: return
+        archiveCurrent(); chat.clear()
+        try { val a = org.json.JSONArray(row.third)
+            for (i in 0 until a.length()) { val o = a.getJSONObject(i); val sa = o.getJSONArray("s")
+                chat.add(Msg(o.getBoolean("u"), o.getString("t"), sources = List(sa.length()) { k -> sa.getString(k) })) } } catch (_: Exception) {}
+        meetings.deleteArchive(id); saveChat()
+    }
+
+    fun archivedChats() = meetings.archives()
+    fun deleteArchived(id: Long) = meetings.deleteArchive(id)
+
+    // ---- spoken recap ----
+    private var tts: android.speech.tts.TextToSpeech? = null
+    val speaking = mutableStateOf(false)
+    fun speak(text: String) {
+        if (speaking.value) { tts?.stop(); speaking.value = false; return }
+        val clean = text.replace(Regex("[#*_`>-]+"), " ").replace(Regex("\\s+"), " ").trim().take(3500)
+        fun go() {
+            tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(u: String?) {}
+                override fun onDone(u: String?) { speaking.value = false }
+                @Deprecated("x") override fun onError(u: String?) { speaking.value = false }
+            })
+            speaking.value = true
+            tts?.speak(clean, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "recap")
+        }
+        if (tts == null) tts = android.speech.tts.TextToSpeech(app) { st -> if (st == android.speech.tts.TextToSpeech.SUCCESS) { tts?.language = java.util.Locale.getDefault(); go() } else tts = null } else go()
+    }
 
     fun cancelChat() {
         chatCancelled = true

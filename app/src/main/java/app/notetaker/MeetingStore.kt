@@ -17,14 +17,16 @@ data class Meeting(val id: Long, val title: String, val lines: List<String>, val
  * Meetings and chat live in one SQLite database in app-private storage (WAL, versioned, no destructive migration).
  * An app update keeps it; only uninstall or "Clear data" removes it. Older JSON files are imported once.
  */
-class Db(private val ctx: Context) : android.database.sqlite.SQLiteOpenHelper(ctx, "notetaker.db", null, 1) {
+class Db(private val ctx: Context) : android.database.sqlite.SQLiteOpenHelper(ctx, "notetaker.db", null, 2) {
     override fun onConfigure(db: android.database.sqlite.SQLiteDatabase) { db.enableWriteAheadLogging() }
     override fun onCreate(db: android.database.sqlite.SQLiteDatabase) {
         db.execSQL("CREATE TABLE meetings(id INTEGER PRIMARY KEY, title TEXT NOT NULL, minutes TEXT NOT NULL, lines TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE chat_archive(id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL)")
         db.execSQL("CREATE TABLE chat(seq INTEGER PRIMARY KEY AUTOINCREMENT, from_user INTEGER NOT NULL, body TEXT NOT NULL, sources TEXT NOT NULL, retry TEXT)")
     }
     override fun onUpgrade(db: android.database.sqlite.SQLiteDatabase, old: Int, new: Int) {
-        // Add migration steps here (ALTER TABLE ...) for each future version. Never drop user tables.
+        if (old < 2) db.execSQL("CREATE TABLE IF NOT EXISTS chat_archive(id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL)")
+        // Add migration steps for each future version. Never drop user tables.
     }
 }
 
@@ -61,6 +63,17 @@ class MeetingStore(private val ctx: Context) {
         }
         return out
     }
+
+    fun archiveChat(title: String, body: String) {
+        val v = android.content.ContentValues().apply { put("id", System.currentTimeMillis()); put("title", title); put("body", body) }
+        db.insert("chat_archive", null, v)
+    }
+    fun archives(): List<Triple<Long, String, String>> {
+        val out = ArrayList<Triple<Long, String, String>>()
+        db.rawQuery("SELECT id,title,body FROM chat_archive ORDER BY id DESC", null).use { c -> while (c.moveToNext()) out.add(Triple(c.getLong(0), c.getString(1), c.getString(2))) }
+        return out
+    }
+    fun deleteArchive(id: Long) { db.delete("chat_archive", "id=?", arrayOf(id.toString())) }
 
     fun saveChat(msgs: List<Triple<Boolean, String, Pair<List<String>, String?>>>) {
         db.beginTransaction()

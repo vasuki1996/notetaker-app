@@ -46,13 +46,43 @@ private val Scheme = darkColorScheme(
 )
 
 class MainActivity : ComponentActivity() {
-    override fun onStart() { super.onStart(); Core.foreground = true }
-    override fun onStop() { super.onStop(); Core.foreground = false }
+    private val locked = mutableStateOf(false)
+    private var leftAt = 0L
+    private var prompting = false
+
+    private fun lockEnabled() = getSharedPreferences("notetaker", MODE_PRIVATE).getBoolean("lock", false)
+
+    private fun unlock() {
+        if (prompting) return
+        prompting = true
+        val h = android.os.Handler(mainLooper)
+        val b = android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Unlock Notetaker").setSubtitle("Your notes stay private on this phone")
+        if (android.os.Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+        else @Suppress("DEPRECATION") b.setDeviceCredentialAllowed(true)
+        b.build().authenticate(android.os.CancellationSignal(), { r -> h.post(r) }, object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) { prompting = false; locked.value = false }
+            override fun onAuthenticationError(code: Int, msg: CharSequence?) { prompting = false }
+        })
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Core.init(applicationContext)
-        setContent { MaterialTheme(colorScheme = Scheme) { Surface(Modifier.fillMaxSize(), color = Ink) { Root(applicationContext) } } }
+        locked.value = lockEnabled()
+        setContent {
+            MaterialTheme(colorScheme = Scheme) { Surface(Modifier.fillMaxSize(), color = Ink) {
+                if (locked.value) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Notetaker is locked", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(16.dp))
+                    Button(onClick = { unlock() }) { Text("Unlock") }
+                } else Root(applicationContext)
+            } }
+        }
     }
+
+    override fun onStart() { super.onStart(); Core.foreground = true; if (locked.value) unlock() }
+    override fun onStop() { super.onStop(); Core.foreground = false; leftAt = System.currentTimeMillis() }
+    override fun onRestart() { super.onRestart(); if (lockEnabled() && System.currentTimeMillis() - leftAt > 30_000) locked.value = true }
 }
 
 fun mmss(t: Float) = "%d:%02d".format(t.toInt() / 60, t.toInt() % 60)
@@ -236,6 +266,16 @@ fun MeetingsTab(summarizer: Summarizer, list: List<Meeting>, open: Meeting?, onO
             Header(open.title, "${open.lines.size} lines transcribed on this phone")
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = { onAsk(open) }) { Text("Ask about this meeting") }
+                val rctx = androidx.compose.ui.platform.LocalContext.current
+                if (open.minutes.isNotBlank() && !open.minutes.startsWith("(cancelled)")) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        val msg = "Recap: " + open.title + "\n\n" + open.minutes.replace(Regex("[#*]+"), "").trim().take(3000) + "\n\n(Written on my phone with Notetaker, nothing left the device)"
+                        val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, msg)
+                        try { rctx.startActivity(android.content.Intent(i).setPackage("com.whatsapp").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        catch (_: Exception) { rctx.startActivity(android.content.Intent.createChooser(i, "Share recap").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }) { Text("Share recap") }
+                    OutlinedButton(onClick = { Core.speak(open.title + ". " + open.minutes) }) { Text(if (Core.speaking.value) "Stop" else "Listen") }
+                }
                 val speakers = Regex("""Speaker \d+""").findAll(open.transcript).map { it.value }.distinct().toList()
                 if (speakers.isNotEmpty()) {
                     Text("Tap a speaker to give them a name", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
@@ -359,6 +399,21 @@ fun AskTab(ctx: android.content.Context, engine: Engine, saved: List<Meeting>, s
 
     Column(Modifier.fillMaxSize()) {
         Header("Assistant", if (useWeb) "Web on: only the question you type is sent. Notes and audio stay here." else if (!online) "Offline. Everything runs on this phone." else "Private. Runs on this phone.")
+        var showHist by remember { mutableStateOf(false) }
+        if (showHist) {
+            val rows = remember(showHist, chat.size) { Core.archivedChats() }
+            AlertDialog(onDismissRequest = { showHist = false }, title = { Text("Earlier chats") },
+                text = { if (rows.isEmpty()) Text("No earlier chats yet. Tap New chat to start a fresh one; the current one is kept here.") else LazyColumn { items(rows) { r ->
+                    Row(Modifier.fillMaxWidth().clickable { Core.restoreChat(r.first); showHist = false }.padding(vertical = 10.dp)) {
+                        Text(r.second, Modifier.weight(1f), maxLines = 2)
+                        Text("Delete", color = Danger, modifier = Modifier.clickable { Core.deleteArchived(r.first); showHist = false })
+                    } } } },
+                confirmButton = { TextButton(onClick = { showHist = false }) { Text("Close") } })
+        }
+        Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AssistChip(onClick = { Core.newChat() }, label = { Text("New chat") })
+            AssistChip(onClick = { showHist = true }, label = { Text("History") })
+        }
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = useMeetings, onClick = { useMeetings = !useMeetings }, label = { Text("My meetings") })
             FilterChip(selected = useWeb, enabled = online, onClick = { webPref = !useWeb; prefs.edit().putBoolean("web", !useWeb).apply() }, label = { Text(if (!online) "Offline" else if (useWeb) "Web on" else "Web off") })
@@ -438,31 +493,39 @@ fun BasicInput(value: String, onChange: (String) -> Unit, hint: String, modifier
         decorationBox = { inner -> if (value.isEmpty()) Text(hint, color = Color(0xFFA1A1A8), fontSize = 16.sp); inner() })
 }
 
-data class Soon(val title: String, val body: String, val tag: String)
+data class Soon(val title: String, val body: String, val tag: String, val live: Boolean = false)
 
 @Composable
 fun MoreTab() {
     val items = listOf(
         Soon("Sign in with Google and sync", "Optional encrypted backup of summaries across your devices. Local-only stays the default.", "Account"),
         Soon("Web dashboard", "Browse and search your meetings from a laptop, on the same account.", "Web"),
-        Soon("Reminders and calendar", "Turn an action point into a reminder or event with one tap.", "Actions"),
-        Soon("Share to WhatsApp", "Draft a recap message for the people in the meeting. Nothing is sent until you tap.", "Actions"),
+        Soon("Reminders and calendar", "Open a meeting and tap Find follow-ups: add to your calendar or export a .ics file.", "Actions", true),
+        Soon("Share to WhatsApp", "Open a meeting and tap Share recap. WhatsApp opens with the draft; nothing is sent until you tap send.", "Actions", true),
         Soon("Play the moment", "Tap a line or an action point to hear the exact audio it came from.", "Trust"),
         Soon("Voices I know", "Remember voices across meetings, with consent, so names fill in by themselves.", "Voice"),
         Soon("Smart glasses capture", "One-tap start from your Lenskart glasses and hands-free notes.", "Glasses"),
-        Soon("Spoken recap", "Hear a short summary read out on your way home.", "Voice"),
-        Soon("Privacy lock", "Fingerprint lock, auto-delete audio, and a screen showing what left the phone: nothing.", "Privacy"),
+        Soon("Spoken recap", "Open a meeting and tap Listen to hear the minutes read out by your phone.", "Voice", true),
+        Soon("Privacy lock", "Fingerprint or screen lock when the app opens. Use the switch above.", "Privacy", true),
         Soon("Regional languages", "Kannada, Tamil, Telugu and mixed speech such as Kanglish and Tanglish.", "Languages"),
     )
     Column(Modifier.fillMaxSize()) {
-        Header("More", "What we are building next")
+        Header("More", "Settings and what we are building next")
+        val mctx = androidx.compose.ui.platform.LocalContext.current
+        val mprefs = remember { mctx.getSharedPreferences("notetaker", android.content.Context.MODE_PRIVATE) }
+        var lock by remember { mutableStateOf(mprefs.getBoolean("lock", false)) }
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Text("Privacy lock", fontWeight = FontWeight.SemiBold); Text("Ask for fingerprint or screen lock when the app opens", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Switch(checked = lock, onCheckedChange = { lock = it; mprefs.edit().putBoolean("lock", it).apply() })
+        }
+        Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(items) { m ->
                 CardBox {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(m.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         Box(Modifier.clip(RoundedCornerShape(50)).background(Panel2).padding(horizontal = 10.dp, vertical = 4.dp)) {
-                            Text("Coming soon", fontSize = 11.sp, color = Accent)
+                            Text(if (m.live) "Available" else "Coming soon", fontSize = 11.sp, color = if (m.live) Good else Accent)
                         }
                     }
                     Spacer(Modifier.height(4.dp))

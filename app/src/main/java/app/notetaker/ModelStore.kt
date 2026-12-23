@@ -48,7 +48,7 @@ class ModelStore(ctx: Context) {
             ModelFile("whisper-tokens", "small-tokens.txt", "$HF/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-tokens.txt", 1),
             ModelFile("whisper-enc", "small-encoder.int8.onnx", "$HF/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-encoder.int8.onnx", 112),
             ModelFile("whisper-dec", "small-decoder.int8.onnx", "$HF/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-decoder.int8.onnx", 262),
-            ModelFile("llm", "qwen2.5-1.5b-q8.task", "$HF/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.task", 1600),
+            ModelFile("llm", "phi4-mini-q8.task", "$HF/litert-community/Phi-4-mini-instruct/resolve/main/Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.task", 3900),
         )
     }
 }

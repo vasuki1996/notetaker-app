@@ -29,7 +29,7 @@ fun Home(ctx: android.content.Context) {
     val store = remember { ModelStore(ctx) }
     val engine = remember { Engine(ctx) }
     var ready by remember { mutableStateOf(store.ready()) }
-    var status by remember { mutableStateOf(if (store.ready()) "Ready. Everything runs on this phone." else "One-time setup needed (about 2 GB, needs Wi-Fi).") }
+    var status by remember { mutableStateOf(if (store.ready()) "Ready. Everything runs on this phone." else "One-time setup needed (about 4.5 GB, needs Wi-Fi).") }
     var pct by remember { mutableIntStateOf(-1) }
     var recording by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }

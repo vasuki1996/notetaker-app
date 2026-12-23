@@ -15,7 +15,7 @@ class Summarizer(private val ctx: Context, private val modelPath: String) {
     }
 
     private fun ask(system: String, user: String): String {
-        val prompt = "<|im_start|>system\n$system<|im_end|>\n<|im_start|>user\n$user<|im_end|>\n<|im_start|>assistant\n"
+        val prompt = "<|system|>$system<|end|><|user|>$user<|end|><|assistant|>"
         return engine().generateResponse(prompt).trim()
     }
 

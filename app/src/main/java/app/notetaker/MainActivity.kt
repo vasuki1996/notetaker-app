@@ -55,19 +55,31 @@ class MainActivity : ComponentActivity() {
     private fun unlock() {
         if (prompting) return
         prompting = true
-        val h = android.os.Handler(mainLooper)
-        val b = android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Unlock Notetaker").setSubtitle("Your notes stay private on this phone")
-        if (android.os.Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-        else @Suppress("DEPRECATION") b.setDeviceCredentialAllowed(true)
-        b.build().authenticate(android.os.CancellationSignal(), { r -> h.post(r) }, object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) { prompting = false; locked.value = false }
-            override fun onAuthenticationError(code: Int, msg: CharSequence?) { prompting = false }
-        })
+        val sp = getSharedPreferences("notetaker", MODE_PRIVATE)
+        sp.edit().putBoolean("lock_trying", true).commit()
+        window.decorView.post {
+            try {
+                val km = getSystemService(android.app.KeyguardManager::class.java)
+                if (!km.isDeviceSecure) { sp.edit().putBoolean("lock", false).putBoolean("lock_trying", false).apply(); prompting = false; locked.value = false; return@post }
+                val b = android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Unlock Notetaker")
+                if (android.os.Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                else @Suppress("DEPRECATION") b.setDeviceCredentialAllowed(true)
+                b.build().authenticate(android.os.CancellationSignal(), mainExecutor, object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) { prompting = false; sp.edit().putBoolean("lock_trying", false).apply(); locked.value = false }
+                    override fun onAuthenticationError(code: Int, msg: CharSequence?) { prompting = false; sp.edit().putBoolean("lock_trying", false).apply() }
+                })
+            } catch (e: Throwable) {
+                // Never lock the user out because the prompt failed.
+                prompting = false; sp.edit().putBoolean("lock_trying", false).putBoolean("lock", false).apply(); locked.value = false
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Core.init(applicationContext)
+        val sp0 = getSharedPreferences("notetaker", MODE_PRIVATE)
+        if (sp0.getBoolean("lock_trying", false)) sp0.edit().putBoolean("lock", false).putBoolean("lock_trying", false).apply() // last attempt crashed: lock off
         locked.value = lockEnabled()
         setContent {
             MaterialTheme(colorScheme = Scheme) { Surface(Modifier.fillMaxSize(), color = Ink) {

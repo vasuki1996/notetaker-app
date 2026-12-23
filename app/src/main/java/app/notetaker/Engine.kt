@@ -32,19 +32,20 @@ class Engine(private val ctx: Context) {
     fun load() {
         if (asr != null) return
         asr = OfflineRecognizer(null, OfflineRecognizerConfig(
-            featConfig = FeatureConfig(sampleRate = SR, featureDim = 80),
+            featConfig = FeatureConfig(sampleRate = SR, featureDim = 128),
             modelConfig = OfflineModelConfig(
-                whisper = OfflineWhisperModelConfig(
-                    encoder = store.path("whisper-enc"),
-                    decoder = store.path("whisper-dec"),
-                    language = "", task = "transcribe"),
-                tokens = store.path("whisper-tokens"),
-                numThreads = 4, modelType = "whisper")))
+                qwen3Asr = OfflineQwen3AsrModelConfig(
+                    convFrontend = store.path("qwen-conv"),
+                    encoder = store.path("qwen-enc"),
+                    decoder = store.path("qwen-dec"),
+                    tokenizer = java.io.File(store.path("qwen-merges")).parent!!,
+                    maxTotalLen = 1024, maxNewTokens = 320),
+                numThreads = 4)))
         vad = Vad(null, VadModelConfig(
             sileroVadModelConfig = SileroVadModelConfig(
                 model = store.path("vad"), threshold = 0.5f,
                 minSilenceDuration = 0.5f, minSpeechDuration = 0.25f,
-                windowSize = 512, maxSpeechDuration = 20f),
+                windowSize = 512, maxSpeechDuration = 15f),
             sampleRate = SR, numThreads = 1))
     }
 

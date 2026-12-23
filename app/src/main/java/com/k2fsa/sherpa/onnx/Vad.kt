@@ -30,7 +30,7 @@ data class VadModelConfig(
     var debug: Boolean = false,
 )
 
-class SpeechSegment(val start: Int, val samples: FloatArray)
+class SpeechSegment(val start: Long, val samples: FloatArray)
 
 class Vad(
     assetManager: AssetManager? = null,
@@ -43,6 +43,9 @@ class Vad(
             ptr = newFromAsset(assetManager, config)
         } else {
             ptr = newFromFile(config)
+        }
+        require(ptr != 0L) {
+            "Invalid VadConfig: failed to create native Vad"
         }
     }
 
@@ -64,8 +67,7 @@ class Vad(
     fun pop() = pop(ptr)
 
     fun front(): SpeechSegment {
-        val segment = front(ptr)
-        return SpeechSegment(segment[0] as Int, segment[1] as FloatArray)
+        return front(ptr)
     }
 
     fun clear() = clear(ptr)
@@ -93,7 +95,7 @@ class Vad(
     private external fun empty(ptr: Long): Boolean
     private external fun pop(ptr: Long)
     private external fun clear(ptr: Long)
-    private external fun front(ptr: Long): Array<Any>
+    private external fun front(ptr: Long): SpeechSegment
     private external fun isSpeechDetected(ptr: Long): Boolean
     private external fun reset(ptr: Long)
     private external fun flush(ptr: Long)

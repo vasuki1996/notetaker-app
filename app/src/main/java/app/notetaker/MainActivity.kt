@@ -29,7 +29,7 @@ fun Home(ctx: android.content.Context) {
     val store = remember { ModelStore(ctx) }
     val engine = remember { Engine(ctx) }
     var ready by remember { mutableStateOf(store.ready()) }
-    var status by remember { mutableStateOf(if (store.ready()) "Ready. Everything runs on this phone." else "One-time setup needed (about 4.5 GB, needs Wi-Fi).") }
+    var status by remember { mutableStateOf(if (store.ready()) "Ready. Everything runs on this phone." else "One-time setup needed (about 5 GB, needs Wi-Fi).") }
     var pct by remember { mutableIntStateOf(-1) }
     var recording by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -74,16 +74,23 @@ fun Home(ctx: android.content.Context) {
                 Spacer(Modifier.width(8.dp))
                 Text(if (fast) "Fast summary model (1.6 GB, lighter on memory)" else "Best-quality summary model (3.9 GB, needs free RAM)")
             }
-            Button(enabled = pct < 0, onClick = {
-                pct = 0
-                thread {
-                    try {
-                        store.download { name, p -> ui.post { status = "Downloading $name"; pct = p } }
-                        ui.post { ready = true; pct = -1; status = "Ready. You can now turn on airplane mode." }
-                    } catch (e: Throwable) { ui.post { status = "Download failed: ${e.message}. Tap again to resume."; pct = -1 } }
+            val askNotif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+                pct = 0; DownloadService.error = null; DownloadService.start(ctx)
+            }
+            Button(enabled = !DownloadService.running, onClick = {
+                if (android.os.Build.VERSION.SDK_INT >= 33) askNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else { pct = 0; DownloadService.error = null; DownloadService.start(ctx) }
+            }) { Text("Download models (one time, runs in background)") }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    kotlinx.coroutines.delay(500)
+                    if (DownloadService.running) { pct = DownloadService.pct; status = "Downloading ${DownloadService.status}" }
+                    if (store.ready()) { ready = true; status = "Ready. You can now turn on airplane mode."; break }
+                    DownloadService.error?.let { status = "Download stopped: $it. Tap again to resume." ; pct = -1 }
                 }
-            }) { Text("Download models (one time)") }
+            }
             if (pct >= 0) LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth())
+            if (pct < 0 && DownloadService.running) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         } else {
             Button(enabled = !busy, onClick = {
                 if (recording) finish() else askMic.launch(Manifest.permission.RECORD_AUDIO)

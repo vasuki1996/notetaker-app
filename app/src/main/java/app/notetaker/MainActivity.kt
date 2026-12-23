@@ -80,9 +80,12 @@ fun Root(ctx: android.content.Context) {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                0 -> RecordTab(engine, summarizer, meetings) { m -> saved = meetings.all(); open = m; tab = 1 }
+                0 -> RecordTab(ctx, engine, summarizer, meetings) { m -> saved = meetings.all(); open = m; tab = 1 }
                 1 -> MeetingsTab(saved, open, { open = it }, { m -> meetings.delete(m.id); saved = meetings.all(); open = null },
-                    { m -> askScope = m; tab = 2 })
+                    { m -> askScope = m; tab = 2 },
+                    { m, from, to ->
+                        val u = m.copy(lines = m.lines.map { it.replace(from, to) }, minutes = m.minutes.replace(from, to))
+                        meetings.save(u); saved = meetings.all(); open = u })
                 else -> AskTab(summarizer, meetings, saved, askScope) { askScope = it }
             }
         }
@@ -154,7 +157,7 @@ fun Setup(store: ModelStore, onReady: () -> Unit) {
 }
 
 @Composable
-fun RecordTab(engine: Engine, summarizer: Summarizer, meetings: MeetingStore, onSaved: (Meeting) -> Unit) {
+fun RecordTab(ctx: android.content.Context, engine: Engine, summarizer: Summarizer, meetings: MeetingStore, onSaved: (Meeting) -> Unit) {
     var recording by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Ready. Works fully offline.") }
@@ -164,7 +167,8 @@ fun RecordTab(engine: Engine, summarizer: Summarizer, meetings: MeetingStore, on
     LaunchedEffect(live.size) { if (live.isNotEmpty()) listState.animateScrollToItem(live.size - 1) }
 
     fun begin() {
-        live = emptyList(); recording = true; status = "Listening..."
+        live = emptyList(); recording = true; status = "Listening... you can lock the screen"
+        RecordingService.start(ctx)
         engine.onLive = { l -> ui.post { live = l } }
         thread { engine.start() }
     }
@@ -173,9 +177,11 @@ fun RecordTab(engine: Engine, summarizer: Summarizer, meetings: MeetingStore, on
     }
     fun finish() {
         recording = false; busy = true; status = "Working out who spoke..."
+        val svcCtx = ctx
         thread {
             try {
                 val list = engine.stop()
+                RecordingService.stop(svcCtx)
                 val names = list.map { it.speaker }.filter { it >= 0 }.distinct().sorted()
                 val lines = list.map { "[${mmss(it.start)}] Speaker ${if (it.speaker >= 0) names.indexOf(it.speaker) + 1 else "?"}: ${it.text}" }
                 if (lines.isEmpty()) { ui.post { status = "No speech detected."; busy = false }; return@thread }
@@ -215,7 +221,9 @@ fun RecordTab(engine: Engine, summarizer: Summarizer, meetings: MeetingStore, on
 }
 
 @Composable
-fun MeetingsTab(list: List<Meeting>, open: Meeting?, onOpen: (Meeting?) -> Unit, onDelete: (Meeting) -> Unit, onAsk: (Meeting) -> Unit) {
+fun MeetingsTab(list: List<Meeting>, open: Meeting?, onOpen: (Meeting?) -> Unit, onDelete: (Meeting) -> Unit, onAsk: (Meeting) -> Unit, onRename: (Meeting, String, String) -> Unit) {
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var newName by remember { mutableStateOf("") }
     if (open != null) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -226,6 +234,19 @@ fun MeetingsTab(list: List<Meeting>, open: Meeting?, onOpen: (Meeting?) -> Unit,
             Header(open.title, "${open.lines.size} lines transcribed on this phone")
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = { onAsk(open) }) { Text("Ask about this meeting") }
+                val speakers = Regex("""Speaker \d+""").findAll(open.transcript).map { it.value }.distinct().toList()
+                if (speakers.isNotEmpty()) {
+                    Text("Tap a speaker to give them a name", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        speakers.forEach { sp -> AssistChip(onClick = { renaming = sp; newName = "" }, label = { Text(sp) }) }
+                    }
+                }
+                if (renaming != null) AlertDialog(
+                    onDismissRequest = { renaming = null },
+                    title = { Text("Who is ${renaming}?") },
+                    text = { OutlinedTextField(newName, { newName = it }, singleLine = true, placeholder = { Text("Name") }) },
+                    confirmButton = { TextButton(onClick = { if (newName.isNotBlank()) onRename(open, renaming!!, newName.trim()); renaming = null }) { Text("Save") } },
+                    dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } })
                 CardBox { Text("Minutes and action points", fontWeight = FontWeight.SemiBold, color = Accent); Spacer(Modifier.height(6.dp)); Text(open.minutes) }
                 CardBox { Text("Transcript", fontWeight = FontWeight.SemiBold, color = Accent); Spacer(Modifier.height(6.dp)); Text(open.transcript, fontSize = 14.sp) }
                 Spacer(Modifier.height(24.dp))

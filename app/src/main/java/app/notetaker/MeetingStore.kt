@@ -8,7 +8,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-data class Meeting(val id: Long, val title: String, val lines: List<String>, val minutes: String) {
+data class Meeting(val id: Long, val title: String, val lines: List<String>, val minutes: String, val audio: String = "") {
     val date: String get() = SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()).format(Date(id))
     val transcript: String get() = lines.joinToString("\n")
 }
@@ -17,15 +17,16 @@ data class Meeting(val id: Long, val title: String, val lines: List<String>, val
  * Meetings and chat live in one SQLite database in app-private storage (WAL, versioned, no destructive migration).
  * An app update keeps it; only uninstall or "Clear data" removes it. Older JSON files are imported once.
  */
-class Db(private val ctx: Context) : android.database.sqlite.SQLiteOpenHelper(ctx, "notetaker.db", null, 2) {
+class Db(private val ctx: Context) : android.database.sqlite.SQLiteOpenHelper(ctx, "notetaker.db", null, 3) {
     override fun onConfigure(db: android.database.sqlite.SQLiteDatabase) { db.enableWriteAheadLogging() }
     override fun onCreate(db: android.database.sqlite.SQLiteDatabase) {
-        db.execSQL("CREATE TABLE meetings(id INTEGER PRIMARY KEY, title TEXT NOT NULL, minutes TEXT NOT NULL, lines TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE meetings(id INTEGER PRIMARY KEY, title TEXT NOT NULL, minutes TEXT NOT NULL, lines TEXT NOT NULL, audio TEXT NOT NULL DEFAULT '')")
         db.execSQL("CREATE TABLE chat_archive(id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL)")
         db.execSQL("CREATE TABLE chat(seq INTEGER PRIMARY KEY AUTOINCREMENT, from_user INTEGER NOT NULL, body TEXT NOT NULL, sources TEXT NOT NULL, retry TEXT)")
     }
     override fun onUpgrade(db: android.database.sqlite.SQLiteDatabase, old: Int, new: Int) {
         if (old < 2) db.execSQL("CREATE TABLE IF NOT EXISTS chat_archive(id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL)")
+        if (old < 3) try { db.execSQL("ALTER TABLE meetings ADD COLUMN audio TEXT NOT NULL DEFAULT ''") } catch (_: Exception) {}
         // Add migration steps for each future version. Never drop user tables.
     }
 }
@@ -48,7 +49,7 @@ class MeetingStore(private val ctx: Context) {
     }
 
     fun save(m: Meeting) {
-        val v = android.content.ContentValues().apply { put("id", m.id); put("title", m.title); put("minutes", m.minutes); put("lines", JSONArray(m.lines).toString()) }
+        val v = android.content.ContentValues().apply { put("id", m.id); put("title", m.title); put("minutes", m.minutes); put("lines", JSONArray(m.lines).toString()); put("audio", m.audio) }
         db.insertWithOnConflict("meetings", null, v, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
     }
 
@@ -56,9 +57,9 @@ class MeetingStore(private val ctx: Context) {
 
     fun all(): List<Meeting> {
         val out = ArrayList<Meeting>()
-        db.rawQuery("SELECT id,title,minutes,lines FROM meetings ORDER BY id DESC", null).use { c ->
+        db.rawQuery("SELECT id,title,minutes,lines,audio FROM meetings ORDER BY id DESC", null).use { c ->
             while (c.moveToNext()) {
-                try { val a = JSONArray(c.getString(3)); out.add(Meeting(c.getLong(0), c.getString(1), List(a.length()) { i -> a.getString(i) }, c.getString(2))) } catch (_: Exception) {}
+                try { val a = JSONArray(c.getString(3)); out.add(Meeting(c.getLong(0), c.getString(1), List(a.length()) { i -> a.getString(i) }, c.getString(2), c.getString(4))) } catch (_: Exception) {}
             }
         }
         return out
@@ -73,6 +74,8 @@ class MeetingStore(private val ctx: Context) {
         db.rawQuery("SELECT id,title,body FROM chat_archive ORDER BY id DESC", null).use { c -> while (c.moveToNext()) out.add(Triple(c.getLong(0), c.getString(1), c.getString(2))) }
         return out
     }
+    fun deleteAllArchives() { db.delete("chat_archive", null, null) }
+    fun deleteAllMeetings() { db.delete("meetings", null, null) }
     fun deleteArchive(id: Long) { db.delete("chat_archive", "id=?", arrayOf(id.toString())) }
 
     fun saveChat(msgs: List<Triple<Boolean, String, Pair<List<String>, String?>>>) {

@@ -124,8 +124,8 @@ fun Root(ctx: android.content.Context) {
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
             if (!WindowInsets.isImeVisible) NavigationBar(containerColor = Panel) {
-                val icons = listOf(Icons.Filled.Mic, Icons.AutoMirrored.Filled.List, Icons.Filled.Chat, Icons.Filled.MoreHoriz)
-                listOf("Record", "Meetings", "Ask", "More").forEachIndexed { i, label ->
+                val icons = listOf(Icons.Filled.Mic, Icons.AutoMirrored.Filled.List, Icons.Filled.Chat, Icons.Filled.Settings)
+                listOf("Record", "Meetings", "Ask", "Settings").forEachIndexed { i, label ->
                     NavigationBarItem(selected = tab == i, onClick = { tab = i; if (i != 1) open = null },
                         icon = { Icon(icons[i], contentDescription = label) },
                         label = { Text(label) },
@@ -138,13 +138,13 @@ fun Root(ctx: android.content.Context) {
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
                 0 -> RecordTab(ctx, engine)
-                1 -> MeetingsTab(summarizer, saved, open, { open = it }, { m -> meetings.delete(m.id); Core.saved.value = meetings.all(); open = null },
+                1 -> MeetingsTab(summarizer, saved, open, { open = it }, { m -> Core.deleteMeeting(m); open = null },
                     { m -> askScope = m; tab = 2 },
                     { m, from, to ->
                         val u = m.copy(lines = m.lines.map { it.replace(from, to) }, minutes = m.minutes.replace(from, to))
                         meetings.save(u); Core.saved.value = meetings.all(); open = u })
                 2 -> AskTab(ctx, engine, saved, askScope, { askScope = it }, { store.llmKey = "llm-qwen"; summarizer.reset(); ready = store.ready() })
-                else -> MoreTab()
+                else -> MoreTab(store, summarizer) { ready = store.ready() }
             }
         }
     }
@@ -280,6 +280,9 @@ fun MeetingsTab(summarizer: Summarizer, list: List<Meeting>, open: Meeting?, onO
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = { onAsk(open) }) { Text("Ask about this meeting") }
                 val rctx = androidx.compose.ui.platform.LocalContext.current
+                if (open.audio.isNotBlank()) OutlinedButton(onClick = {
+                    try { rctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse(open.audio), "audio/wav").addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+                }) { Text("Play recording (Downloads/Rekaton)") }
                 if (open.minutes.isNotBlank() && !open.minutes.startsWith("(cancelled)")) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
                         val msg = "Recap: " + open.title + "\n\n" + open.minutes.replace(Regex("[#*]+"), "").trim().take(3000) + "\n\n(Written on my phone with Rekaton, nothing left the device)"
@@ -413,7 +416,7 @@ fun AskTab(ctx: android.content.Context, engine: Engine, saved: List<Meeting>, s
     Column(Modifier.fillMaxSize()) {
         var showHist by remember { mutableStateOf(false) }
         Box(Modifier.fillMaxWidth()) {
-            Box(Modifier.padding(start = 44.dp, end = 44.dp)) { Header("Assistant", if (useWeb) "Web on: only the question you type is sent. Notes and audio stay here." else if (!online) "Offline. Everything runs on this phone." else "Private. Runs on this phone.") }
+            Box(Modifier.padding(start = 44.dp, end = 44.dp)) { Header("Assistant", if (useWeb) "Web on: only your question, or a search text you approve, is sent. Notes and audio stay here." else if (!online) "Offline. Everything runs on this phone." else "Private. Runs on this phone.") }
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
                 Box(Modifier.size(40.dp).clip(CircleShape).background(Panel2).clickable { Core.newChat() }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.Add, contentDescription = "New chat", tint = Accent)
@@ -516,7 +519,7 @@ fun BasicInput(value: String, onChange: (String) -> Unit, hint: String, modifier
 data class Soon(val title: String, val body: String, val tag: String, val live: Boolean = false)
 
 @Composable
-fun MoreTab() {
+fun MoreTab(store: ModelStore, summarizer: Summarizer, onModelChanged: () -> Unit) {
     val items = listOf(
         Soon("Sign in with Google and sync", "Optional encrypted backup of summaries across your devices. Local-only stays the default.", "Account"),
         Soon("Web dashboard", "Browse and search your meetings from a laptop, on the same account.", "Web"),
@@ -530,16 +533,64 @@ fun MoreTab() {
         Soon("Regional languages", "Kannada, Tamil, Telugu and mixed speech such as Kanglish and Tanglish.", "Languages"),
     )
     Column(Modifier.fillMaxSize()) {
-        Header("More", "Settings and what we are building next")
+        Header("Settings", "Privacy, models and your data")
         val mctx = androidx.compose.ui.platform.LocalContext.current
         val mprefs = remember { mctx.getSharedPreferences("notetaker", android.content.Context.MODE_PRIVATE) }
         var lock by remember { mutableStateOf(mprefs.getBoolean("lock", false)) }
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { Text("Privacy lock", fontWeight = FontWeight.SemiBold); Text("Ask for fingerprint or screen lock when the app opens", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Switch(checked = lock, onCheckedChange = { lock = it; mprefs.edit().putBoolean("lock", it).apply() })
-        }
-        Spacer(Modifier.height(8.dp))
-        LazyColumn(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        var saveAudio by remember { mutableStateOf(mprefs.getBoolean("save_audio", true)) }
+        var llm by remember { mutableStateOf(store.llmKey) }
+        var confirm by remember { mutableStateOf<String?>(null) }
+        val meetingCount = Core.saved.value.size
+        val recCount = Core.saved.value.count { it.audio.isNotBlank() }
+        val chatCount = Core.chat.size
+        fun llmFile(k: String) = java.io.File(java.io.File(mctx.filesDir, "models"), if (k == "llm-phi") "phi4-mini-q8.task" else "qwen2.5-1.5b-q8.task").exists()
+        if (confirm != null) AlertDialog(onDismissRequest = { confirm = null },
+            title = { Text(when (confirm) { "meetings" -> "Delete all meetings?"; "recs" -> "Delete all recordings?"; else -> "Delete all chats?" }) },
+            text = { Text(when (confirm) { "meetings" -> "Transcripts, minutes and their recordings are removed from this phone. This cannot be undone."; "recs" -> "The audio files in Downloads/Rekaton are deleted. Transcripts and minutes stay."; else -> "The current chat and all earlier chats are removed." }) },
+            confirmButton = { TextButton(onClick = { when (confirm) { "meetings" -> Core.deleteAllMeetings(); "recs" -> Core.deleteAllRecordings(); else -> Core.deleteAllChats() }; confirm = null }) { Text("Delete", color = Danger) } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } })
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { SettingTitle("Privacy") }
+            item { CardBox { Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Text("Privacy lock", fontWeight = FontWeight.SemiBold); Text("Fingerprint or screen lock when the app opens. It hides the app screens; it does not encrypt files or recordings.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Switch(checked = lock, onCheckedChange = { lock = it; mprefs.edit().putBoolean("lock", it).apply() })
+            } } }
+            item { SettingTitle("AI model for notes and chat") }
+            item { CardBox {
+                listOf("llm-qwen" to "Fast: Qwen 1.5B (1.6 GB)", "llm-phi" to "Quality: Phi-4-mini (3.9 GB)").forEach { (k, label) ->
+                    Row(Modifier.fillMaxWidth().clickable { store.llmKey = k; llm = k; summarizer.reset(); onModelChanged() }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = llm == k, onClick = { store.llmKey = k; llm = k; summarizer.reset(); onModelChanged() })
+                        Column { Text(label); Text(if (llmFile(k)) "Downloaded" else "Not downloaded yet. Switching opens the download screen.", fontSize = 12.sp, color = if (llmFile(k)) Good else MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                }
+            } }
+            item { SettingTitle("Recordings") }
+            item { CardBox {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Text("Save recordings on this phone", fontWeight = FontWeight.SemiBold)
+                        Text("Saves each meeting as a .wav in Downloads/Rekaton so you can open it in any file manager. Other apps with file access can read that folder, and the privacy lock does not cover it. Nothing is uploaded.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    Switch(checked = saveAudio, onCheckedChange = { saveAudio = it; mprefs.edit().putBoolean("save_audio", it).apply() })
+                }
+            } }
+            item { SettingTitle("Your data") }
+            item { CardBox {
+                Text("$meetingCount meetings, $recCount recordings, $chatCount messages in the current chat", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { confirm = "chats" }) { Text("Delete chats") }
+                    OutlinedButton(onClick = { confirm = "recs" }) { Text("Delete recordings") }
+                }
+                OutlinedButton(onClick = { confirm = "meetings" }, modifier = Modifier.padding(top = 6.dp)) { Text("Delete all meetings", color = Danger) }
+            } }
+            item { SettingTitle("Backup") }
+            item { CardBox {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Nightly Google Drive backup", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Box(Modifier.clip(RoundedCornerShape(50)).background(Panel2).padding(horizontal = 10.dp, vertical = 4.dp)) { Text("Coming soon", fontSize = 11.sp, color = Accent) }
+                }
+                Text("Arrives with Google sign-in. Backups will go to your own Drive, off by default.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } }
+            item { SettingTitle("What we are building next") }
             items(items) { m ->
                 CardBox {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -606,3 +657,6 @@ fun needsWeb(q: String): Boolean {
     if (Regex("^(hi|hello|hey|thanks|thank you|how are you|good (morning|evening|night)|set |start |remind |add )", RegexOption.IGNORE_CASE).containsMatchIn(t)) return false
     return true
 }
+
+@Composable
+fun SettingTitle(t: String) { Text(t.uppercase(), fontSize = 12.sp, color = Accent, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }

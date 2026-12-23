@@ -126,6 +126,13 @@ class Engine(private val ctx: Context) {
         return text
     }
 
+    /** All audio of the last recording as 16 kHz mono floats (kept in memory until the next recording). */
+    fun recordedAudio(): FloatArray = synchronized(audio) {
+        val out = FloatArray(audio.sumOf { it.size }); var p = 0
+        for (a in audio) { a.copyInto(out, p); p += a.size }
+        out
+    }
+
     /** Stops, finishes pending speech, then labels speakers. Returns utterances with speaker ids. */
     fun stop(onProgress: (Float) -> Unit = {}): List<Utterance> {
         running = false

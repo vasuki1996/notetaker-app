@@ -38,6 +38,44 @@ object Core {
 
     @Volatile var postCancel = false
 
+    /** Saves the recording as a WAV in Downloads/Rekaton so any file manager can open it. Returns the content URI, or "" on failure. */
+    private fun saveWav(id: Long, pcm: FloatArray): String {
+        if (pcm.isEmpty()) return ""
+        return try {
+            val name = "Rekaton-" + java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.US).format(java.util.Date(id)) + ".wav"
+            val v = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "audio/wav")
+                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download/Rekaton")
+                put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = app.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: return ""
+            app.contentResolver.openOutputStream(uri)!!.use { o ->
+                val n = pcm.size * 2
+                val h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                h.put("RIFF".toByteArray()).putInt(36 + n).put("WAVE".toByteArray()).put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
+                    .putInt(SR).putInt(SR * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(n)
+                o.write(h.array())
+                val b = java.nio.ByteBuffer.allocate(8192 * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                var i = 0
+                while (i < pcm.size) {
+                    b.clear(); val end = minOf(pcm.size, i + 8192)
+                    while (i < end) { b.putShort((pcm[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()); i++ }
+                    o.write(b.array(), 0, b.position())
+                }
+            }
+            app.contentResolver.update(uri, android.content.ContentValues().apply { put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            uri.toString()
+        } catch (e: Throwable) { "" }
+    }
+
+    fun deleteRecording(uri: String) { if (uri.isNotBlank()) try { app.contentResolver.delete(android.net.Uri.parse(uri), null, null) } catch (_: Exception) {} }
+
+    fun deleteMeeting(m: Meeting) { deleteRecording(m.audio); meetings.delete(m.id); saved.value = meetings.all() }
+    fun deleteAllMeetings() { meetings.all().forEach { deleteRecording(it.audio) }; meetings.deleteAllMeetings(); saved.value = meetings.all() }
+    fun deleteAllRecordings() { meetings.all().forEach { if (it.audio.isNotBlank()) { deleteRecording(it.audio); meetings.save(it.copy(audio = "")) } }; saved.value = meetings.all() }
+    fun deleteAllChats() { if (chatBusy.value) return; chat.clear(); saveChat(); meetings.deleteAllArchives() }
+
     fun finishMeeting() {
         if (postActive.value) return
         postActive.value = true; justSaved.value = null; postCancel = false
@@ -52,7 +90,8 @@ object Core {
                 if (lines.isEmpty()) { post(0f, "No speech detected."); return@thread }
                 val now = System.currentTimeMillis()
                 // Save the transcript right away, so nothing is lost if Android closes the app while minutes are written.
-                val draft = Meeting(now, "Meeting " + java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(now)), lines, "")
+                val audioUri = if (prefs.getBoolean("save_audio", true)) saveWav(now, engine.recordedAudio()) else ""
+                val draft = Meeting(now, "Meeting " + java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(now)), lines, "", audioUri)
                 meetings.save(draft); saved.value = meetings.all()
                 writeMinutesBody(draft, 0.45f)
             } catch (e: Throwable) {

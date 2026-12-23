@@ -17,7 +17,7 @@ The phone microphone stands in for the glasses microphone.
 - **Assistant:** chat with voice input, general questions, and phone actions (alarm, timer, calendar) behind a confirm card. Optional web lookup with cited sources.
 - **Follow-ups:** review reminders found in a meeting, add them to your calendar, export an .ics file, or share a recap to WhatsApp (nothing is sent until you tap send in WhatsApp). The phone can also read the minutes aloud.
 - **Privacy lock:** optional fingerprint or screen lock when the app opens. It hides the screens; it does not encrypt the stored data.
-- **More:** settings and the roadmap, shown as "Coming soon" cards (sync, dashboard, play the moment, voices I know, glasses capture...).
+- **Settings:** privacy lock, model switch (fast Qwen or quality Phi), recordings and data management, and the roadmap, shown as "Coming soon" cards (sync, dashboard, play the moment, voices I know, glasses capture...).
 
 ## Web lookup (optional)
 It turns on when the phone has working internet and can be switched off. It is for live facts: weather (Open-Meteo), news (Google News), crypto, exchange rates and index quotes (CoinGecko, open.er-api.com, Yahoo Finance), and general search (DuckDuckGo, then the result pages are read). What leaves the phone is the question you typed, or the search text you approved when a search draws on a meeting. Audio and notes are never sent.
@@ -47,7 +47,7 @@ JDK 17+, Android SDK 35. `ANDROID_HOME=<sdk> gradle assembleDebug`. Unit tests: 
 The native sherpa-onnx libraries and Kotlin API under `app/src/main/` come from sherpa-onnx v2.0.4 (Apache-2.0).
 
 ## Privacy
-Audio is never written to disk and never leaves the device. Transcripts and minutes are stored in app-private storage.
+Audio never leaves the device. By default each recording is also saved as a .wav in Downloads/Rekaton so you can open it in a file manager (Settings can switch this off and delete recordings). Files in that shared folder can be read by other apps with file access, and the privacy lock does not cover them. Transcripts and minutes are stored in app-private storage.
 The INTERNET permission is used for the one-time model download and for the optional **Web** switch in the assistant (on automatically while the phone has working internet, can be turned off, and never used offline). With Web on, the question you type, or a search text you approve first is sent, to DuckDuckGo's instant-answer API and Wikipedia; meeting notes and audio are never sent.
 
 ## Known limits (honest)

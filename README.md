@@ -14,6 +14,7 @@ The phone microphone stands in for the glasses microphone.
 - **Minutes and action points:** summary, key points, decisions, action items. The prompt forbids inventing owners or dates and writes "not stated".
 - **Meetings:** every recording is saved on the phone only.
 - **Ask:** chat about one meeting or all meetings. Answers use only your saved notes.
+- **Assistant:** chat with voice input, general questions, and phone actions (alarm, timer, calendar) behind a confirm card. Optional web lookup with cited sources.
 - **More:** the roadmap, shown as "Coming soon" cards (web lookup, sync, dashboard, reminders, glasses capture...).
 
 ## On-device stack (no cloud calls)
@@ -36,7 +37,7 @@ The native sherpa-onnx libraries and Kotlin API under `app/src/main/` come from 
 
 ## Privacy
 Audio is never written to disk and never leaves the device. Transcripts and minutes are stored in app-private storage.
-The INTERNET permission is used only for the one-time model download.
+The INTERNET permission is used for the one-time model download and for the optional **Web** switch in the assistant (off by default). With Web on, only the question you type is sent, to DuckDuckGo's instant-answer API and Wikipedia; meeting notes and audio are never sent.
 
 ## Known limits (honest)
 - Hinglish accuracy has not been measured yet on a labelled set; see EVAL.md for the plan and results.
@@ -45,6 +46,6 @@ The INTERNET permission is used only for the one-time model download.
 - Hour-long meetings are summarised in chunks, which loses detail.
 
 ## Roadmap
-Web lookup (opt-in), Google sign-in with encrypted sync and a web dashboard, reminders and calendar, WhatsApp recap,
+Google sign-in with encrypted sync and a web dashboard, reminders and calendar, WhatsApp recap,
 tap-to-hear the source moment, voice memory with consent, smart-glasses capture, spoken recap, privacy lock,
 Kannada/Tamil/Telugu and mixed speech.

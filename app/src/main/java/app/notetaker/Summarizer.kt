@@ -53,7 +53,7 @@ class Summarizer(private val ctx: Context, private val store: ModelStore) {
     }
 
     /** General private assistant chat. May request a phone action on a line starting with ACTION:. */
-    fun chat(question: String, history: List<Pair<String, String>>, notes: String?): String {
+    fun chat(question: String, history: List<Pair<String, String>>, notes: String?, web: String? = null): String {
         val hist = history.takeLast(4).joinToString("\n") { "User: ${it.first}\nAssistant: ${it.second}" }
         val tools = "If, and only if, the user asks you to set an alarm, set a timer, or put an event on their calendar, " +
             "reply with one short sentence and then a final line exactly like one of:\n" +
@@ -62,9 +62,9 @@ class Summarizer(private val ctx: Context, private val store: ModelStore) {
             "ACTION: {\"tool\":\"add_event\",\"title\":\"Call Rahul\",\"details\":\"\"}\n" +
             "Hours use the 24-hour clock. Never output ACTION for anything else."
         val sys = "You are a friendly, concise assistant running privately on the user's phone, with no internet access. " +
-            "You cannot look things up online, so say so when a question needs current facts. The user may mix Hindi and English; reply in the language they use. " + tools +
+            (if (web == null) "You cannot look things up online, so say so when a question needs current facts. " else "Web results are provided below; base facts on them, say which source you used, and if they do not answer the question say you could not find it. ") + "The user may mix Hindi and English; reply in the language they use. " + tools +
             (if (notes != null) " Meeting notes are provided; use them when relevant and do not invent anything about meetings." else "")
-        val user = (if (notes != null) "Meeting notes:\n$notes\n\n" else "") + (if (hist.isNotEmpty()) "Conversation so far:\n$hist\n\n" else "") + "User: $question"
+        val user = (if (web != null) "Web results:\n$web\n\n" else "") + (if (notes != null) "Meeting notes:\n$notes\n\n" else "") + (if (hist.isNotEmpty()) "Conversation so far:\n$hist\n\n" else "") + "User: $question"
         return ask(sys, user)
     }
 

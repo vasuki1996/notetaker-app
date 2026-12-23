@@ -276,7 +276,7 @@ fun MeetingsTab(list: List<Meeting>, open: Meeting?, onOpen: (Meeting?) -> Unit,
     }
 }
 
-data class Msg(val fromUser: Boolean, val text: String, val action: PhoneAction? = null, var done: Boolean = false)
+data class Msg(val fromUser: Boolean, val text: String, val action: PhoneAction? = null, var done: Boolean = false, val sources: List<String> = emptyList())
 
 data class PhoneAction(val tool: String, val label: String, val json: org.json.JSONObject)
 
@@ -318,6 +318,7 @@ fun AskTab(ctx: android.content.Context, engine: Engine, summarizer: Summarizer,
     var thinking by remember { mutableStateOf(false) }
     var listening by remember { mutableStateOf(false) }
     var useMeetings by remember { mutableStateOf(true) }
+    var useWeb by remember { mutableStateOf(false) }
     val ui = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val state = rememberLazyListState()
     LaunchedEffect(chat.size, thinking) { if (chat.isNotEmpty()) state.animateScrollToItem(chat.size) }
@@ -328,12 +329,17 @@ fun AskTab(ctx: android.content.Context, engine: Engine, summarizer: Summarizer,
         val hist = chat.filter { it.text.isNotBlank() }.chunked(2).filter { it.size == 2 }.map { it[0].text to it[1].text }
         chat = chat + Msg(true, q)
         thread {
+            var srcs = emptyList<String>()
             val reply = try {
                 val notes = if (useMeetings && saved.isNotEmpty()) meetings.context(q, scope) else null
-                summarizer.chat(q, hist, notes)
+                val hits = if (useWeb) WebLookup.search(q) else emptyList()
+                val web = if (useWeb) (if (hits.isEmpty()) "No web results found." else hits.joinToString("\n\n") { "[${it.title}] ${it.text}" }) else null
+                srcs = hits.map { it.title + (if (it.url.isNotBlank()) " - " + it.url else "") }
+                summarizer.chat(q, hist, notes, web)
             } catch (e: Throwable) { "Error: ${e.message}" }
             val (text, act) = parseAction(reply)
-            ui.post { chat = chat + Msg(false, text, act); thinking = false }
+            val used = srcs
+            ui.post { chat = chat + Msg(false, text, act, sources = used); thinking = false }
         }
     }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -350,9 +356,10 @@ fun AskTab(ctx: android.content.Context, engine: Engine, summarizer: Summarizer,
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        Header("Assistant", "Private. Runs on this phone.")
+        Header("Assistant", if (useWeb) "Web on: only what you type is sent out." else "Private. Runs on this phone.")
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = useMeetings, onClick = { useMeetings = !useMeetings }, label = { Text("My meetings") })
+            FilterChip(selected = useWeb, onClick = { useWeb = !useWeb }, label = { Text(if (useWeb) "Web on" else "Web off") })
             if (useMeetings && scope != null) FilterChip(selected = true, onClick = { setScope(null) }, label = { Text(scope.title + "  x", maxLines = 1) })
         }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 20.dp, vertical = 8.dp), state = state, verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -370,6 +377,7 @@ fun AskTab(ctx: android.content.Context, engine: Engine, summarizer: Summarizer,
                     Box(Modifier.clip(RoundedCornerShape(18.dp)).background(Panel2).padding(horizontal = 14.dp, vertical = 10.dp)) { Text(m.text) }
                 } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(m.text)
+                    if (m.sources.isNotEmpty()) Text("Sources (web): " + m.sources.joinToString("; "), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (m.action != null) CardBox {
                         Text(m.action.label, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))
@@ -408,7 +416,6 @@ data class Soon(val title: String, val body: String, val tag: String)
 @Composable
 fun MoreTab() {
     val items = listOf(
-        Soon("Web lookup in chat", "Ask for facts beyond your notes. Off by default; only the question you type would leave the phone.", "Opt-in"),
         Soon("Sign in with Google and sync", "Optional encrypted backup of summaries across your devices. Local-only stays the default.", "Account"),
         Soon("Web dashboard", "Browse and search your meetings from a laptop, on the same account.", "Web"),
         Soon("Reminders and calendar", "Turn an action point into a reminder or event with one tap.", "Actions"),

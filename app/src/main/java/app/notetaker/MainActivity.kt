@@ -249,6 +249,12 @@ fun MeetingsTab(summarizer: Summarizer, list: List<Meeting>, open: Meeting?, onO
                     text = { OutlinedTextField(newName, { newName = it }, singleLine = true, placeholder = { Text("Name") }) },
                     confirmButton = { TextButton(onClick = { if (newName.isNotBlank()) onRename(open, renaming!!, newName.trim()); renaming = null }) { Text("Save") } },
                     dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } })
+                if (open.minutes.isBlank() || open.minutes.startsWith("(cancelled)")) CardBox {
+                    Text(if (open.minutes.isBlank()) "Minutes not written yet" else "Minutes were cancelled", fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    if (Core.postActive.value) { LinearProgressIndicator(progress = { Core.postPct.floatValue }, modifier = Modifier.fillMaxWidth()); Text(Core.postText.value, fontSize = 12.sp) }
+                    else Button(onClick = { Core.writeMinutes(open) }) { Text("Write minutes") }
+                } else
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AccentDim)
                     .border(1.dp, Accent.copy(alpha = 0.7f), RoundedCornerShape(16.dp)).padding(16.dp)) {
                     Text("Takeaways", fontWeight = FontWeight.SemiBold, color = Accent); Spacer(Modifier.height(6.dp))
@@ -276,7 +282,7 @@ fun MeetingsTab(summarizer: Summarizer, list: List<Meeting>, open: Meeting?, onO
     }
 }
 
-data class Msg(val fromUser: Boolean, val text: String, val action: PhoneAction? = null, var done: Boolean = false, val sources: List<String> = emptyList())
+data class Msg(val fromUser: Boolean, val text: String, val action: PhoneAction? = null, var done: Boolean = false, val sources: List<String> = emptyList(), val pendingQuery: String? = null, val retry: String? = null)
 
 data class PhoneAction(val tool: String, val label: String, val json: org.json.JSONObject)
 
@@ -371,8 +377,20 @@ fun AskTab(ctx: android.content.Context, engine: Engine, saved: List<Meeting>, s
             items(chat) { m ->
                 if (m.fromUser) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                     Box(Modifier.clip(RoundedCornerShape(18.dp)).background(Panel2).padding(horizontal = 14.dp, vertical = 10.dp)) { Text(m.text) }
+                } else if (m.pendingQuery != null) {
+                    var edit by remember(m.pendingQuery) { mutableStateOf(m.pendingQuery) }
+                    CardBox {
+                        Text("Search the web for this?", fontWeight = FontWeight.SemiBold, color = Accent)
+                        Text("This exact text will be sent to DuckDuckGo. Your notes and audio are not sent.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(edit, { edit = it }, Modifier.fillMaxWidth().padding(top = 8.dp))
+                        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { Core.approveQuery(edit.trim().ifBlank { null }) }) { Text("Search") }
+                            OutlinedButton(onClick = { Core.approveQuery(null) }) { Text("Skip web") }
+                        }
+                    }
                 } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(m.text)
+                    if (m.retry != null) Button(onClick = { Core.sendChat(m.retry, useMeetings, scope, useWeb) }) { Text("Retry") }
                     if (m.sources.isNotEmpty()) Text("Sources (web): " + m.sources.joinToString("; "), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (m.action != null) CardBox {
                         Text(m.action.label, fontWeight = FontWeight.SemiBold)
@@ -403,7 +421,9 @@ fun AskTab(ctx: android.content.Context, engine: Engine, saved: List<Meeting>, s
                 Icon(if (listening) Icons.Filled.Stop else Icons.Filled.Mic, contentDescription = "Voice", tint = if (listening) Color.White else Accent)
             }
             Spacer(Modifier.width(6.dp))
-            Box(Modifier.size(44.dp).clip(CircleShape).background(Accent).clickable { send(input) }, contentAlignment = Alignment.Center) {
+            if (Core.chatBusy.value) Box(Modifier.size(44.dp).clip(CircleShape).background(Danger).clickable { Core.cancelChat() }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Stop, contentDescription = "Stop", tint = Color.White)
+            } else Box(Modifier.size(44.dp).clip(CircleShape).background(Accent).clickable { send(input) }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.ArrowUpward, contentDescription = "Send", tint = Color(0xFF1A1200))
             }
         }

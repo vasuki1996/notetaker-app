@@ -13,25 +13,77 @@ data class Meeting(val id: Long, val title: String, val lines: List<String>, val
     val transcript: String get() = lines.joinToString("\n")
 }
 
-/** Meetings are saved as small JSON files in app-private storage. They never leave the phone. */
-class MeetingStore(ctx: Context) {
-    private val dir = File(ctx.filesDir, "meetings").apply { mkdirs() }
+/**
+ * Meetings and chat live in one SQLite database in app-private storage (WAL, versioned, no destructive migration).
+ * An app update keeps it; only uninstall or "Clear data" removes it. Older JSON files are imported once.
+ */
+class Db(private val ctx: Context) : android.database.sqlite.SQLiteOpenHelper(ctx, "notetaker.db", null, 1) {
+    override fun onConfigure(db: android.database.sqlite.SQLiteDatabase) { db.enableWriteAheadLogging() }
+    override fun onCreate(db: android.database.sqlite.SQLiteDatabase) {
+        db.execSQL("CREATE TABLE meetings(id INTEGER PRIMARY KEY, title TEXT NOT NULL, minutes TEXT NOT NULL, lines TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE chat(seq INTEGER PRIMARY KEY AUTOINCREMENT, from_user INTEGER NOT NULL, body TEXT NOT NULL, sources TEXT NOT NULL, retry TEXT)")
+    }
+    override fun onUpgrade(db: android.database.sqlite.SQLiteDatabase, old: Int, new: Int) {
+        // Add migration steps here (ALTER TABLE ...) for each future version. Never drop user tables.
+    }
+}
 
-    fun save(m: Meeting) {
-        val o = JSONObject().put("id", m.id).put("title", m.title).put("minutes", m.minutes)
-            .put("lines", JSONArray(m.lines))
-        File(dir, "${m.id}.json").writeText(o.toString())
+class MeetingStore(private val ctx: Context) {
+    private val dbh = Db(ctx)
+    private val db get() = dbh.writableDatabase
+
+    init { importOldJson() }
+
+    private fun importOldJson() {
+        val dir = File(ctx.filesDir, "meetings")
+        dir.listFiles()?.forEach { f ->
+            try {
+                val o = JSONObject(f.readText()); val a = o.getJSONArray("lines")
+                save(Meeting(o.getLong("id"), o.getString("title"), List(a.length()) { i -> a.getString(i) }, o.getString("minutes")))
+                f.delete()
+            } catch (_: Exception) {}
+        }
     }
 
-    fun delete(id: Long) { File(dir, "$id.json").delete() }
+    fun save(m: Meeting) {
+        val v = android.content.ContentValues().apply { put("id", m.id); put("title", m.title); put("minutes", m.minutes); put("lines", JSONArray(m.lines).toString()) }
+        db.insertWithOnConflict("meetings", null, v, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
+    }
 
-    fun all(): List<Meeting> = (dir.listFiles() ?: emptyArray()).mapNotNull {
+    fun delete(id: Long) { db.delete("meetings", "id=?", arrayOf(id.toString())) }
+
+    fun all(): List<Meeting> {
+        val out = ArrayList<Meeting>()
+        db.rawQuery("SELECT id,title,minutes,lines FROM meetings ORDER BY id DESC", null).use { c ->
+            while (c.moveToNext()) {
+                try { val a = JSONArray(c.getString(3)); out.add(Meeting(c.getLong(0), c.getString(1), List(a.length()) { i -> a.getString(i) }, c.getString(2))) } catch (_: Exception) {}
+            }
+        }
+        return out
+    }
+
+    fun saveChat(msgs: List<Triple<Boolean, String, Pair<List<String>, String?>>>) {
+        db.beginTransaction()
         try {
-            val o = JSONObject(it.readText())
-            val a = o.getJSONArray("lines")
-            Meeting(o.getLong("id"), o.getString("title"), List(a.length()) { i -> a.getString(i) }, o.getString("minutes"))
-        } catch (e: Exception) { null }
-    }.sortedByDescending { it.id }
+            db.delete("chat", null, null)
+            msgs.forEach { (u, t, r) ->
+                val v = android.content.ContentValues().apply { put("from_user", if (u) 1 else 0); put("body", t); put("sources", JSONArray(r.first).toString()); put("retry", r.second) }
+                db.insert("chat", null, v)
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    fun loadChat(): List<Triple<Boolean, String, Pair<List<String>, String?>>> {
+        val out = ArrayList<Triple<Boolean, String, Pair<List<String>, String?>>>()
+        db.rawQuery("SELECT from_user,body,sources,retry FROM chat ORDER BY seq", null).use { c ->
+            while (c.moveToNext()) {
+                val a = JSONArray(c.getString(2))
+                out.add(Triple(c.getInt(0) == 1, c.getString(1), Pair(List(a.length()) { i -> a.getString(i) }, if (c.isNull(3)) null else c.getString(3))))
+            }
+        }
+        return out
+    }
 
     /** Picks the notes most relevant to a question: minutes of every meeting, plus the best-matching transcript chunks. */
     fun context(question: String, only: Meeting?, maxChars: Int = 6000): String {

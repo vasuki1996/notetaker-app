@@ -37,7 +37,7 @@ The native sherpa-onnx libraries and Kotlin API under `app/src/main/` come from 
 
 ## Privacy
 Audio is never written to disk and never leaves the device. Transcripts and minutes are stored in app-private storage.
-The INTERNET permission is used for the one-time model download and for the optional **Web** switch in the assistant (on automatically while the phone has working internet, can be turned off, and never used offline). With Web on, only the question you type is sent, to DuckDuckGo's instant-answer API and Wikipedia; meeting notes and audio are never sent.
+The INTERNET permission is used for the one-time model download and for the optional **Web** switch in the assistant (on automatically while the phone has working internet, can be turned off, and never used offline). With Web on, the question you type, or a search text you approve first is sent, to DuckDuckGo's instant-answer API and Wikipedia; meeting notes and audio are never sent.
 
 ## Known limits (honest)
 - Hinglish accuracy has not been measured yet on a labelled set; see EVAL.md for the plan and results.

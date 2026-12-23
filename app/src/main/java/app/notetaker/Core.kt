@@ -17,6 +17,8 @@ object Core {
         if (inited) return
         app = ctx.applicationContext; inited = true
         saved.value = meetings.all()
+        loadChat()
+        resumePending()
     }
     val store by lazy { ModelStore(app) }
     val meetings by lazy { MeetingStore(app) }
@@ -34,9 +36,11 @@ object Core {
 
     private fun post(p: Float, t: String) { postPct.floatValue = p.coerceIn(0f, 1f); postText.value = t; JobService.update(t, (p * 100).toInt()) }
 
+    @Volatile var postCancel = false
+
     fun finishMeeting() {
         if (postActive.value) return
-        postActive.value = true; justSaved.value = null
+        postActive.value = true; justSaved.value = null; postCancel = false
         JobService.begin(app, "Writing your meeting notes")
         thread(name = "post") {
             try {
@@ -46,14 +50,11 @@ object Core {
                 val names = list.map { it.speaker }.filter { it >= 0 }.distinct().sorted()
                 val lines = list.map { "[${mmss(it.start)}] Speaker ${if (it.speaker >= 0) names.indexOf(it.speaker) + 1 else "?"}: ${it.text}" }
                 if (lines.isEmpty()) { post(0f, "No speech detected."); return@thread }
-                post(0.45f, "Writing minutes of meeting...")
-                val minutes = summarizer.summarize(lines.joinToString("\n"), { s -> postText.value = s }) { f -> post(0.45f + 0.55f * f, postText.value) }
                 val now = System.currentTimeMillis()
-                val m = Meeting(now, "Meeting " + java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(now)), lines, minutes)
-                meetings.save(m); saved.value = meetings.all()
-                post(1f, "Saved.")
-                justSaved.value = m
-                if (!foreground) notify("Meeting notes are ready", m.title, 10)
+                // Save the transcript right away, so nothing is lost if Android closes the app while minutes are written.
+                val draft = Meeting(now, "Meeting " + java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(now)), lines, "")
+                meetings.save(draft); saved.value = meetings.all()
+                writeMinutesBody(draft, 0.45f)
             } catch (e: Throwable) {
                 post(0f, "Error: ${e.message}")
             } finally {
@@ -62,36 +63,115 @@ object Core {
         }
     }
 
+    private fun writeMinutesBody(m: Meeting, base: Float) {
+        post(base, "Writing minutes of meeting...")
+        val minutes = summarizer.summarize(m.transcript, { s -> postText.value = s }) { f -> post(base + (1 - base) * f, postText.value) }
+        val done = if (postCancel) m.copy(minutes = "(cancelled) Minutes were not finished. Tap Write minutes to try again.") else m.copy(minutes = minutes)
+        meetings.save(done); saved.value = meetings.all()
+        post(1f, if (postCancel) "Cancelled." else "Saved.")
+        justSaved.value = done
+        if (!foreground) notify(if (postCancel) "Notes stopped" else "Meeting notes are ready", m.title, 10)
+    }
+
+    /** Writes minutes for a saved transcript that has none yet (after a kill, or after cancelling). */
+    fun writeMinutes(m: Meeting) {
+        if (postActive.value) return
+        postActive.value = true; postCancel = false
+        JobService.begin(app, "Writing your meeting notes")
+        thread(name = "minutes") {
+            try { writeMinutesBody(m, 0.05f) } catch (e: Throwable) { post(0f, "Error: ${e.message}") }
+            finally { postActive.value = false; JobService.end() }
+        }
+    }
+
+    private fun resumePending() {
+        meetings.all().firstOrNull { it.minutes.isBlank() }?.let { writeMinutes(it) }
+    }
+
+    fun cancelCurrent() {
+        if (chatBusy.value) cancelChat()
+        if (postActive.value) { postCancel = true; summarizer.cancel() }
+    }
+
     // ---- assistant chat ----
     val chat = mutableStateListOf<Msg>()
     val chatBusy = mutableStateOf(false)
     val chatStage = mutableStateOf("")
     val chatStreaming = mutableStateOf("")
+    @Volatile private var chatCancelled = false
+    @Volatile private var approval: java.util.concurrent.CompletableFuture<String?>? = null
+    private val prefs get() = app.getSharedPreferences("notetaker", Context.MODE_PRIVATE)
+
+    private fun saveChat() {
+        try { meetings.saveChat(chat.filter { it.pendingQuery == null }.takeLast(60).map { Triple(it.fromUser, it.text, Pair(it.sources, it.retry)) }) } catch (_: Exception) {}
+    }
+
+    private fun loadChat() {
+        try { meetings.loadChat().forEach { (u, t, r) -> chat.add(Msg(u, t, sources = r.first, retry = r.second)) } } catch (_: Exception) {}
+        val pending = prefs.getString("pending_q", null)
+        if (!pending.isNullOrBlank()) {
+            prefs.edit().remove("pending_q").apply()
+            chat.add(Msg(false, "That reply was interrupted when Android closed the app.", retry = pending)); saveChat()
+        }
+    }
+
+    fun clearChat() { chat.clear(); saveChat() }
+
+    fun cancelChat() {
+        chatCancelled = true
+        approval?.complete(null)
+        summarizer.cancel()
+    }
+
+    /** User answer to the "search for this?" card. null skips the web search. */
+    fun approveQuery(query: String?) { approval?.complete(query) }
 
     fun sendChat(q: String, useMeetings: Boolean, scope: Meeting?, useWeb: Boolean) {
         if (q.isBlank() || chatBusy.value) return
-        val hist = chat.filter { it.text.isNotBlank() }.chunked(2).filter { it.size == 2 }.map { it[0].text to it[1].text }
-        chat.add(Msg(true, q)); chatBusy.value = true; chatStreaming.value = ""
+        val hist = chat.filter { it.text.isNotBlank() && it.pendingQuery == null }.chunked(2).filter { it.size == 2 }.map { it[0].text to it[1].text }
+        chat.removeAll { it.retry != null && !it.fromUser }
+        chat.add(Msg(true, q)); chatBusy.value = true; chatStreaming.value = ""; chatCancelled = false
+        prefs.edit().putString("pending_q", q).apply(); saveChat()
         JobService.begin(app, "Assistant is thinking")
         thread(name = "chat") {
             var srcs = emptyList<String>()
             val reply = try {
-                val saved = meetings.all()
-                val notes = if (useMeetings && saved.isNotEmpty()) meetings.context(q, scope) else null
-                val webNow = useWeb && needsWeb(q)
-                chatStage.value = if (webNow) "Searching the web..." else if (notes != null) "Reading your meetings..." else "Thinking..."
-                val hits = if (webNow) WebLookup.search(q) else emptyList()
-                val web = if (webNow) (if (hits.isEmpty()) "No web results found." else hits.joinToString("\n\n") { "[${it.title}] ${it.text}" }) else null
+                val savedM = meetings.all()
+                val notes = if (useMeetings && savedM.isNotEmpty()) meetings.context(q, scope) else null
+                var query: String? = q
+                val webWanted = useWeb && needsWeb(q)
+                if (webWanted && notes != null && Regex("meeting|said|told|mention|discuss|fact.?check|verify|claim|true", RegexOption.IGNORE_CASE).containsMatchIn(q)) {
+                    // The search query may use words from your meeting, so you approve the exact text first.
+                    chatStage.value = "Preparing a search query..."
+                    val proposed = summarizer.searchQuery(q, notes)
+                    val fut = java.util.concurrent.CompletableFuture<String?>(); approval = fut
+                    chat.add(Msg(false, "", pendingQuery = proposed))
+                    chatStage.value = "Waiting for your OK to search the web..."
+                    if (!chatCancelled) { JobService.update("Waiting for your OK to search", 0); notify("Approve a web search", proposed, 12) }
+                    query = try { fut.get(15, java.util.concurrent.TimeUnit.MINUTES) } catch (e: Exception) { null }
+                    chat.removeAll { it.pendingQuery != null }
+                    approval = null
+                    if (query != null) chat.add(Msg(false, "Searching the web for: $query", sources = emptyList()))
+                }
+                if (chatCancelled) throw java.util.concurrent.CancellationException()
+                val doWeb = webWanted && query != null
+                chatStage.value = if (doWeb) "Searching the web..." else if (notes != null) "Reading your meetings..." else "Thinking..."
+                val hits = if (doWeb) WebLookup.search(query!!) { chatStage.value = it } else emptyList()
+                val web = if (doWeb) (if (hits.isEmpty()) "No relevant web results found." else hits.joinToString("\n\n") { "[${it.title}] ${it.text}" }) else null
                 srcs = hits.map { it.title + (if (it.url.isNotBlank()) " - " + it.url else "") }
                 chatStage.value = "Writing the answer on your phone..."
                 summarizer.onPartial = { t -> chatStreaming.value = parseAction(t).first }
-                summarizer.chat(q, hist, notes, web)
-            } catch (e: Throwable) { "Error: ${e.message}" }
+                val out = summarizer.chat(q, hist, notes, web)
+                if (chatCancelled) (chatStreaming.value + "\n\n(Stopped)").trim() else out
+            } catch (e: java.util.concurrent.CancellationException) { "Stopped."
+            } catch (e: Throwable) { if (chatCancelled) (chatStreaming.value + "\n\n(Stopped)").trim() else "Error: ${e.message}" }
             val (text, act) = parseAction(reply)
+            chat.removeAll { it.pendingQuery != null }
             chat.add(Msg(false, text, act, sources = srcs))
             chatBusy.value = false; chatStreaming.value = ""; chatStage.value = ""
+            prefs.edit().remove("pending_q").apply(); saveChat()
             JobService.end()
-            if (!foreground) notify("Your assistant replied", text.take(120), 11)
+            if (!foreground && !chatCancelled) notify("Your assistant replied", text.take(120), 11)
         }
     }
 

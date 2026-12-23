@@ -70,7 +70,7 @@ fun Root(ctx: android.content.Context) {
         containerColor = Ink,
         bottomBar = {
             NavigationBar(containerColor = Panel) {
-                listOf("Record", "Meetings", "Ask").forEachIndexed { i, label ->
+                listOf("Record", "Meetings", "Ask", "More").forEachIndexed { i, label ->
                     NavigationBarItem(selected = tab == i, onClick = { tab = i; if (i != 1) open = null },
                         icon = { Box(Modifier.size(8.dp).clip(CircleShape).background(if (tab == i) Accent else Panel2)) },
                         label = { Text(label) })
@@ -86,7 +86,8 @@ fun Root(ctx: android.content.Context) {
                     { m, from, to ->
                         val u = m.copy(lines = m.lines.map { it.replace(from, to) }, minutes = m.minutes.replace(from, to))
                         meetings.save(u); saved = meetings.all(); open = u })
-                else -> AskTab(summarizer, meetings, saved, askScope) { askScope = it }
+                2 -> AskTab(summarizer, meetings, saved, askScope) { askScope = it }
+                else -> MoreTab()
             }
         }
     }
@@ -314,6 +315,45 @@ fun AskTab(summarizer: Summarizer, meetings: MeetingStore, saved: List<Meeting>,
             OutlinedTextField(input, { input = it }, Modifier.weight(1f), placeholder = { Text("Ask about your meetings") }, singleLine = true)
             Spacer(Modifier.width(8.dp))
             Button(onClick = { send(input) }, enabled = !thinking) { Text("Send") }
+        }
+    }
+}
+
+data class Soon(val title: String, val body: String, val tag: String)
+
+@Composable
+fun MoreTab() {
+    val items = listOf(
+        Soon("Web lookup in chat", "Ask for facts beyond your notes. Off by default; only the question you type would leave the phone.", "Opt-in"),
+        Soon("Sign in with Google and sync", "Optional encrypted backup of summaries across your devices. Local-only stays the default.", "Account"),
+        Soon("Web dashboard", "Browse and search your meetings from a laptop, on the same account.", "Web"),
+        Soon("Reminders and calendar", "Turn an action point into a reminder or event with one tap.", "Actions"),
+        Soon("Share to WhatsApp", "Draft a recap message for the people in the meeting. Nothing is sent until you tap.", "Actions"),
+        Soon("Play the moment", "Tap a line or an action point to hear the exact audio it came from.", "Trust"),
+        Soon("Voices I know", "Remember voices across meetings, with consent, so names fill in by themselves.", "Voice"),
+        Soon("Smart glasses capture", "One-tap start from your Lenskart glasses and hands-free notes.", "Glasses"),
+        Soon("Spoken recap", "Hear a short summary read out on your way home.", "Voice"),
+        Soon("Privacy lock", "Fingerprint lock, auto-delete audio, and a screen showing what left the phone: nothing.", "Privacy"),
+        Soon("Regional languages", "Kannada, Tamil, Telugu and mixed speech such as Kanglish and Tanglish.", "Languages"),
+    )
+    Column(Modifier.fillMaxSize()) {
+        Header("More", "What we are building next")
+        LazyColumn(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(items) { m ->
+                CardBox {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(m.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF263449)).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                            Text("Coming soon", fontSize = 11.sp, color = Accent)
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(m.body, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(m.tag.uppercase(), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            item { Spacer(Modifier.height(24.dp)) }
         }
     }
 }

@@ -165,7 +165,8 @@ object Core {
                 if (chatCancelled) (chatStreaming.value + "\n\n(Stopped)").trim() else out
             } catch (e: java.util.concurrent.CancellationException) { "Stopped."
             } catch (e: Throwable) { if (chatCancelled) (chatStreaming.value + "\n\n(Stopped)").trim() else "Error: ${e.message}" }
-            val (text, act) = parseAction(reply)
+            val (text, act0) = parseAction(reply)
+            val act = if (Regex("alarm|timer|remind|calendar|schedule|wake me|event|appointment", RegexOption.IGNORE_CASE).containsMatchIn(q)) act0 else null
             chat.removeAll { it.pendingQuery != null }
             chat.add(Msg(false, text, act, sources = srcs))
             chatBusy.value = false; chatStreaming.value = ""; chatStage.value = ""

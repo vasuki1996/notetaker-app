@@ -43,21 +43,40 @@ object WebLookup {
     }
 
     /** Live forecast from Open-Meteo. Only the place name is sent. */
-    private fun weather(q: String): WebResult? {
-        if (!Regex("weather|forecast|temperature|rain", RegexOption.IGNORE_CASE).containsMatchIn(q)) return null
-        val place = Regex("\\b(?:in|at|for|of)\\s+([A-Za-z][A-Za-z .'-]{2,40}?)(?:\\s+(?:for|next|today|tomorrow|this|on|right|now|please)\\b|[?.!]|$)", RegexOption.IGNORE_CASE)
-            .findAll(q).lastOrNull()?.groupValues?.get(1)?.trim() ?: return null
+    private fun weatherPlaces(q: String): List<String> {
+        val stop = setOf("next","week","weeks","days","day","today","tomorrow","this","weekend","the","weather","forecast","looking","how","what","is","and","for","in","at","of","on","now","please","like","be","will","going","to","a","my","me","tell","give","check","temperature","rain","it","same","time","also","over","coming","few","two","2","3","5","7")
+        val m = Regex("\\b(?:in|at|for|of)\\s+(.+)$", RegexOption.IGNORE_CASE).find(q.replace(Regex("[?.!]"), " "))
+        val tail = m?.groupValues?.get(1) ?: return emptyList()
+        val chunks = Regex("[A-Za-z][A-Za-z'-]*").findAll(tail).map { it.value }.toList()
+        val places = ArrayList<String>(); val cur = ArrayList<String>()
+        for (w in chunks) {
+            if (w.lowercase() in stop) { if (cur.isNotEmpty()) { places.add(cur.joinToString(" ")); cur.clear() } } else cur.add(w)
+        }
+        if (cur.isNotEmpty()) places.add(cur.joinToString(" "))
+        // also catch "weather for Mussoorie next week and what the weather in Haridwar": look at every in/for phrase
+        val extra = Regex("\\b(?:in|at|for)\\s+([A-Z][A-Za-z'-]+(?:\\s+[A-Z][A-Za-z'-]+)?)", RegexOption.IGNORE_CASE).findAll(q).map { it.groupValues[1] }
+        return (places + extra).map { it.trim() }.filter { it.length > 2 && it.lowercase() !in stop }.distinctBy { it.lowercase() }.take(4)
+    }
+
+    private fun oneCity(place: String): String? {
         val g = get("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + URLEncoder.encode(place, "UTF-8")) ?: return null
         val loc = JSONObject(g).optJSONArray("results")?.optJSONObject(0) ?: return null
         val f = get("https://api.open-meteo.com/v1/forecast?latitude=${loc.getDouble("latitude")}&longitude=${loc.getDouble("longitude")}" +
             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto&forecast_days=7") ?: return null
         val d = JSONObject(f).optJSONObject("daily") ?: return null
         val days = d.getJSONArray("time")
-        val sb = StringBuilder("7-day forecast for ${loc.optString("name")}, ${loc.optString("admin1")}:\n")
+        val sb = StringBuilder("7-day forecast for ${loc.optString("name")}, ${loc.optString("admin1")} (today is ${days.getString(0)}):\n")
         for (i in 0 until days.length()) sb.append("${days.getString(i)}: ${weatherWord(d.getJSONArray("weather_code").getInt(i))}, " +
             "${d.getJSONArray("temperature_2m_min").getDouble(i).toInt()} to ${d.getJSONArray("temperature_2m_max").getDouble(i).toInt()} C, " +
             "rain ${d.getJSONArray("precipitation_sum").getDouble(i)} mm\n")
-        return WebResult("Open-Meteo weather", sb.toString(), "https://open-meteo.com")
+        return sb.toString()
+    }
+
+    private fun weather(q: String): WebResult? {
+        if (!Regex("weather|forecast|temperature|rain", RegexOption.IGNORE_CASE).containsMatchIn(q)) return null
+        val parts = weatherPlaces(q).mapNotNull { oneCity(it) }
+        if (parts.isEmpty()) return null
+        return WebResult("Open-Meteo weather", parts.joinToString("\n"), "https://open-meteo.com")
     }
 
     private fun unwrap(href: String): String {

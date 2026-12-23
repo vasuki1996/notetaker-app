@@ -18,6 +18,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +56,7 @@ fun mmss(t: Float) = "%d:%02d".format(t.toInt() / 60, t.toInt() % 60)
 
 data class Chat(val q: String, val a: String)
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun Root(ctx: android.content.Context) {
     val store = remember { ModelStore(ctx) }
@@ -71,11 +75,14 @@ fun Root(ctx: android.content.Context) {
     Scaffold(
         containerColor = Ink,
         bottomBar = {
-            NavigationBar(containerColor = Panel) {
+            if (!WindowInsets.isImeVisible) NavigationBar(containerColor = Panel) {
+                val icons = listOf(Icons.Filled.Mic, Icons.AutoMirrored.Filled.List, Icons.Filled.Chat, Icons.Filled.MoreHoriz)
                 listOf("Record", "Meetings", "Ask", "More").forEachIndexed { i, label ->
                     NavigationBarItem(selected = tab == i, onClick = { tab = i; if (i != 1) open = null },
-                        icon = { Box(Modifier.size(8.dp).clip(CircleShape).background(if (tab == i) Accent else Panel2)) },
-                        label = { Text(label) })
+                        icon = { Icon(icons[i], contentDescription = label) },
+                        label = { Text(label) },
+                        colors = NavigationBarItemDefaults.colors(selectedIconColor = Color(0xFF1A1200), selectedTextColor = Accent,
+                            indicatorColor = Accent, unselectedIconColor = Color(0xFFA1A1A8), unselectedTextColor = Color(0xFFA1A1A8)))
                 }
             }
         },
@@ -88,7 +95,7 @@ fun Root(ctx: android.content.Context) {
                     { m, from, to ->
                         val u = m.copy(lines = m.lines.map { it.replace(from, to) }, minutes = m.minutes.replace(from, to))
                         meetings.save(u); saved = meetings.all(); open = u })
-                2 -> AskTab(ctx, engine, summarizer, meetings, saved, askScope) { askScope = it }
+                2 -> AskTab(ctx, engine, summarizer, meetings, saved, askScope, { askScope = it }, { store.llmKey = "llm-qwen"; summarizer.reset(); ready = store.ready() })
                 else -> MoreTab()
             }
         }
@@ -313,10 +320,14 @@ fun runAction(ctx: android.content.Context, a: PhoneAction) {
 }
 
 @Composable
-fun AskTab(ctx: android.content.Context, engine: Engine, summarizer: Summarizer, meetings: MeetingStore, saved: List<Meeting>, scope: Meeting?, setScope: (Meeting?) -> Unit) {
+fun AskTab(ctx: android.content.Context, engine: Engine, summarizer: Summarizer, meetings: MeetingStore, saved: List<Meeting>, scope: Meeting?, setScope: (Meeting?) -> Unit, useFastModel: () -> Unit) {
     var chat by remember { mutableStateOf(listOf<Msg>()) }
     var input by remember { mutableStateOf("") }
     var thinking by remember { mutableStateOf(false) }
+    var streaming by remember { mutableStateOf("") }
+    var stage by remember { mutableStateOf("") }
+    var waited by remember { mutableIntStateOf(0) }
+    LaunchedEffect(thinking) { waited = 0; while (thinking) { kotlinx.coroutines.delay(1000); waited++ } }
     var listening by remember { mutableStateOf(false) }
     var useMeetings by remember { mutableStateOf(true) }
     val prefs = remember { ctx.getSharedPreferences("notetaker", android.content.Context.MODE_PRIVATE) }
@@ -326,7 +337,7 @@ fun AskTab(ctx: android.content.Context, engine: Engine, summarizer: Summarizer,
     val useWeb = online && webPref != false
     val ui = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val state = rememberLazyListState()
-    LaunchedEffect(chat.size, thinking) { if (chat.isNotEmpty()) state.animateScrollToItem(chat.size) }
+    LaunchedEffect(chat.size, thinking, streaming.length / 40) { if (chat.isNotEmpty()) state.animateScrollToItem(chat.size) }
 
     fun send(q: String) {
         if (q.isBlank() || thinking) return
@@ -337,14 +348,18 @@ fun AskTab(ctx: android.content.Context, engine: Engine, summarizer: Summarizer,
             var srcs = emptyList<String>()
             val reply = try {
                 val notes = if (useMeetings && saved.isNotEmpty()) meetings.context(q, scope) else null
-                val hits = if (useWeb) WebLookup.search(q) else emptyList()
-                val web = if (useWeb) (if (hits.isEmpty()) "No web results found." else hits.joinToString("\n\n") { "[${it.title}] ${it.text}" }) else null
+                val webNow = useWeb && needsWeb(q)
+                ui.post { stage = if (webNow) "Searching the web..." else if (useMeetings && saved.isNotEmpty()) "Reading your meetings..." else "Thinking..." }
+                val hits = if (webNow) WebLookup.search(q) else emptyList()
+                val web = if (webNow) (if (hits.isEmpty()) "No web results found." else hits.joinToString("\n\n") { "[${it.title}] ${it.text}" }) else null
                 srcs = hits.map { it.title + (if (it.url.isNotBlank()) " - " + it.url else "") }
+                ui.post { stage = "Writing the answer on your phone..." }
+                summarizer.onPartial = { t -> ui.post { streaming = parseAction(t).first } }
                 summarizer.chat(q, hist, notes, web)
             } catch (e: Throwable) { "Error: ${e.message}" }
             val (text, act) = parseAction(reply)
             val used = srcs
-            ui.post { chat = chat + Msg(false, text, act, sources = used); thinking = false }
+            ui.post { chat = chat + Msg(false, text, act, sources = used); thinking = false; streaming = ""; stage = "" }
         }
     }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -393,17 +408,27 @@ fun AskTab(ctx: android.content.Context, engine: Engine, summarizer: Summarizer,
                     }
                 }
             }
-            if (thinking) item { Text(if (listening) "Listening..." else "Thinking on the phone...", color = Accent) }
+            if (thinking) item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (stage.isNotBlank()) Text(stage, color = Accent, fontSize = 13.sp)
+                    if (streaming.isNotBlank()) Text(streaming)
+                    else Text(if (listening) "Listening..." else "Loading the model (the first reply takes longer)... ${waited}s", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    if (waited > 40 && streaming.isBlank() && !listening) {
+                        Text("Taking long. The quality model needs about 4.5 GB of free memory. Close other apps, or switch to the fast model.", fontSize = 13.sp, color = Danger)
+                        OutlinedButton(onClick = useFastModel) { Text("Use the fast model") }
+                    }
+                }
+            }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(28.dp)).background(Panel2).padding(start = 18.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             BasicInput(input, { input = it }, if (listening) "Listening... tap the mic to send" else "Ask anything", Modifier.weight(1f))
             Box(Modifier.size(44.dp).clip(CircleShape).background(if (listening) Danger else Panel).clickable { micTap() }, contentAlignment = Alignment.Center) {
-                Text(if (listening) "Stop" else "Mic", fontSize = 11.sp, color = if (listening) Color.White else Accent)
+                Icon(if (listening) Icons.Filled.Stop else Icons.Filled.Mic, contentDescription = "Voice", tint = if (listening) Color.White else Accent)
             }
             Spacer(Modifier.width(6.dp))
             Box(Modifier.size(44.dp).clip(CircleShape).background(Accent).clickable { send(input) }, contentAlignment = Alignment.Center) {
-                Text("Go", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1A1200))
+                Icon(Icons.Filled.ArrowUpward, contentDescription = "Send", tint = Color(0xFF1A1200))
             }
         }
     }
@@ -493,4 +518,12 @@ fun isOnline(ctx: android.content.Context): Boolean {
     val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
     val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
     return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+}
+
+/** Skip the web for small talk and phone commands. */
+fun needsWeb(q: String): Boolean {
+    val t = q.trim()
+    if (t.length < 12) return false
+    if (Regex("^(hi|hello|hey|thanks|thank you|how are you|good (morning|evening|night)|set |start |remind |add )", RegexOption.IGNORE_CASE).containsMatchIn(t)) return false
+    return true
 }

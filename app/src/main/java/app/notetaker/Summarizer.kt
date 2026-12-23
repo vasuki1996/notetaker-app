@@ -8,18 +8,24 @@ class Summarizer(private val ctx: Context, private val store: ModelStore) {
     private val modelPath get() = store.path("llm")
     private val qwen get() = store.llmKey == "llm-qwen"
     private var llm: LlmInference? = null
+    @Volatile var onPartial: ((String) -> Unit)? = null
 
     private fun engine(): LlmInference {
         llm?.let { return it }
         val opts = LlmInference.LlmInferenceOptions.builder()
-            .setModelPath(modelPath).setMaxTokens(4096).build()
+            .setModelPath(modelPath).setMaxTokens(4096)
+            .build()
         return LlmInference.createFromOptions(ctx, opts).also { llm = it }
     }
 
     @Synchronized private fun ask(system: String, user: String): String {
         val prompt = if (qwen) "<|im_start|>system\n$system<|im_end|>\n<|im_start|>user\n$user<|im_end|>\n<|im_start|>assistant\n"
             else "<|system|>$system<|end|><|user|>$user<|end|><|assistant|>"
-        return engine().generateResponse(prompt).trim()
+        val sb = StringBuilder()
+        val eng = engine()
+        val fut = eng.generateResponseAsync(prompt) { part, _ -> sb.append(part ?: ""); onPartial?.invoke(sb.toString()) }
+        try { fut.get(15, java.util.concurrent.TimeUnit.MINUTES) } catch (e: java.util.concurrent.ExecutionException) { throw IllegalStateException(e.cause?.message ?: "model error") }
+        return sb.toString().trim()
     }
 
     fun summarize(transcript: String, onStatus: (String) -> Unit): String {
@@ -78,6 +84,8 @@ class Summarizer(private val ctx: Context, private val store: ModelStore) {
                 "Work out relative dates such as 'tomorrow' or 'next Friday' from the conversation date. Do not invent items. If there are none, output [].\n\nConversation:\n" + transcript.take(9000))
         return Followup.parse(raw)
     }
+
+    fun reset() { try { llm?.close() } catch (_: Throwable) {}; llm = null }
 
     fun close() { llm?.close(); llm = null }
 }

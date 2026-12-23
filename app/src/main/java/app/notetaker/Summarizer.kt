@@ -4,7 +4,9 @@ import android.content.Context
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
 
 /** On-device LLM that turns a speaker-labelled transcript into minutes of meeting + action points. */
-class Summarizer(private val ctx: Context, private val modelPath: String) {
+class Summarizer(private val ctx: Context, private val store: ModelStore) {
+    private val modelPath get() = store.path("llm")
+    private val qwen get() = store.llmKey == "llm-qwen"
     private var llm: LlmInference? = null
 
     private fun engine(): LlmInference {
@@ -15,7 +17,8 @@ class Summarizer(private val ctx: Context, private val modelPath: String) {
     }
 
     private fun ask(system: String, user: String): String {
-        val prompt = "<|system|>$system<|end|><|user|>$user<|end|><|assistant|>"
+        val prompt = if (qwen) "<|im_start|>system\n$system<|im_end|>\n<|im_start|>user\n$user<|im_end|>\n<|im_start|>assistant\n"
+            else "<|system|>$system<|end|><|user|>$user<|end|><|assistant|>"
         return engine().generateResponse(prompt).trim()
     }
 

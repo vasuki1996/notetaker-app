@@ -10,8 +10,14 @@ data class ModelFile(val key: String, val file: String, val url: String, val app
 /** One-time model download (needs Wi-Fi once). After that the app is fully offline. */
 class ModelStore(ctx: Context) {
     private val dir = File(ctx.filesDir, "models").apply { mkdirs() }
-    fun path(key: String): String = File(dir, MODELS.first { it.key == key }.file).absolutePath
-    fun missing(): List<ModelFile> = MODELS.filter { !File(dir, it.file).exists() }
+    private val prefs = ctx.getSharedPreferences("notetaker", Context.MODE_PRIVATE)
+    /** "llm-phi" (best quality, 3.9 GB) or "llm-qwen" (faster, 1.6 GB). */
+    var llmKey: String
+        get() = prefs.getString("llm", "llm-phi") ?: "llm-phi"
+        set(v) { prefs.edit().putString("llm", v).apply() }
+    private fun active() = MODELS.filter { !it.key.startsWith("llm") || it.key == llmKey }
+    fun path(key: String): String = File(dir, MODELS.first { it.key == (if (key == "llm") llmKey else key) }.file).absolutePath
+    fun missing(): List<ModelFile> = active().filter { !File(dir, it.file).exists() }
     fun ready() = missing().isEmpty()
 
     fun download(onProgress: (String, Int) -> Unit) {
@@ -48,7 +54,8 @@ class ModelStore(ctx: Context) {
             ModelFile("whisper-tokens", "small-tokens.txt", "$HF/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-tokens.txt", 1),
             ModelFile("whisper-enc", "small-encoder.int8.onnx", "$HF/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-encoder.int8.onnx", 112),
             ModelFile("whisper-dec", "small-decoder.int8.onnx", "$HF/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-decoder.int8.onnx", 262),
-            ModelFile("llm", "phi4-mini-q8.task", "$HF/litert-community/Phi-4-mini-instruct/resolve/main/Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.task", 3900),
+            ModelFile("llm-phi", "phi4-mini-q8.task", "$HF/litert-community/Phi-4-mini-instruct/resolve/main/Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.task", 3900),
+            ModelFile("llm-qwen", "qwen2.5-1.5b-q8.task", "$HF/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.task", 1600),
         )
     }
 }

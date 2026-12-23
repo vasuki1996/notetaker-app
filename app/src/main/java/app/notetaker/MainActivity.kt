@@ -36,7 +36,7 @@ fun Home(ctx: android.content.Context) {
     var live by remember { mutableStateOf(listOf<Utterance>()) }
     var transcript by remember { mutableStateOf("") }
     var minutes by remember { mutableStateOf("") }
-    val summarizer = remember { Summarizer(ctx, store.path("llm")) }
+    val summarizer = remember { Summarizer(ctx, store) }
     val ui = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
 
     fun begin() {
@@ -68,6 +68,12 @@ fun Home(ctx: android.content.Context) {
         Text(status, style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(12.dp))
         if (!ready) {
+            var fast by remember { mutableStateOf(store.llmKey == "llm-qwen") }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Switch(checked = fast, onCheckedChange = { fast = it; store.llmKey = if (it) "llm-qwen" else "llm-phi" })
+                Spacer(Modifier.width(8.dp))
+                Text(if (fast) "Fast summary model (1.6 GB, lighter on memory)" else "Best-quality summary model (3.9 GB, needs free RAM)")
+            }
             Button(enabled = pct < 0, onClick = {
                 pct = 0
                 thread {

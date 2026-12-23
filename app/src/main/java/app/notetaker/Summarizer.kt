@@ -16,7 +16,7 @@ class Summarizer(private val ctx: Context, private val store: ModelStore) {
         return LlmInference.createFromOptions(ctx, opts).also { llm = it }
     }
 
-    private fun ask(system: String, user: String): String {
+    @Synchronized private fun ask(system: String, user: String): String {
         val prompt = if (qwen) "<|im_start|>system\n$system<|im_end|>\n<|im_start|>user\n$user<|im_end|>\n<|im_start|>assistant\n"
             else "<|system|>$system<|end|><|user|>$user<|end|><|assistant|>"
         return engine().generateResponse(prompt).trim()
@@ -35,8 +35,21 @@ class Summarizer(private val ctx: Context, private val store: ModelStore) {
         }.joinToString("\n\n")
         onStatus("Writing minutes of meeting...")
         return ask(
-            "You write minutes of meeting from a transcript. Only use facts present in it. If something is unknown write 'not stated'.",
-            "Using the conversation below, write:\nSUMMARY: 3-5 sentences.\nKEY POINTS: bullet list.\nDECISIONS: bullet list.\nACTION ITEMS: bullet list, each as 'Owner - task - due date'.\n\nConversation:\n$notes")
+            "You write minutes of meeting from a speech-to-text transcript. Rules: use only facts that are in the transcript. " +
+                "Never invent decisions, owners, tasks or dates. The transcript can contain recognition errors, so do not treat a strange or " +
+                "garbled word as a fact. If an action item has no owner or no date in the transcript, write 'not stated' for it. " +
+                "If there are no decisions or no action items, write 'None stated'.",
+            "Write these sections for the conversation below:\nSUMMARY: 2-4 sentences.\nKEY POINTS: bullets.\nDECISIONS: bullets of things explicitly decided.\n" +
+                "ACTION ITEMS: bullets as 'Owner - task - due date', only for tasks someone clearly agreed to do.\n\nConversation:\n$notes")
+    }
+
+    /** Answers a question using only the given notes. */
+    fun answer(question: String, notes: String, history: List<Pair<String, String>>): String {
+        val hist = history.takeLast(3).joinToString("\n") { "Q: ${it.first}\nA: ${it.second}" }
+        return ask(
+            "You are a private assistant for the user's meeting notes. Answer only from the notes given. " +
+                "If the answer is not in the notes, say you do not find it. Keep answers short and concrete.",
+            "Notes:\n$notes\n\n" + (if (hist.isNotEmpty()) "Earlier in this chat:\n$hist\n\n" else "") + "Question: $question")
     }
 
     fun close() { llm?.close(); llm = null }

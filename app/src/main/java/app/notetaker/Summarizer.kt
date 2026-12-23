@@ -71,8 +71,8 @@ class Summarizer(private val ctx: Context, private val store: ModelStore) {
             "ACTION: {\"tool\":\"set_timer\",\"seconds\":600,\"label\":\"Tea\"}\n" +
             "ACTION: {\"tool\":\"add_event\",\"title\":\"Call Rahul\",\"details\":\"\"}\n" +
             "Hours use the 24-hour clock. Never output ACTION for anything else."
-        val sys = "You are a friendly, concise assistant running privately on the user's phone, with no internet access. " +
-            (if (web == null) "You cannot look things up online, so say so when a question needs current facts. " else "Web results are provided below; base facts on them, say which source you used, and if they do not answer the question say you could not find it. ") + "The user may mix Hindi and English; reply in the language they use. " + tools +
+        val sys = "You are a friendly, concise assistant running privately on the user's phone. " +
+            (if (web == null) "You have no live data in this turn, so say so when a question needs current facts. " else "The app already searched the web for you. The results are below under Web results. Answer from them, name the source you used, and never say you lack internet access. If they do not answer the question, say you could not find it online. ") + "The user may mix Hindi and English; reply in the language they use. " + tools +
             (if (notes != null) " Meeting notes are provided; use them when relevant and do not invent anything about meetings." else "")
         val user = (if (web != null) "Web results:\n$web\n\n" else "") + (if (notes != null) "Meeting notes:\n$notes\n\n" else "") + (if (hist.isNotEmpty()) "Conversation so far:\n$hist\n\n" else "") + "User: $question"
         return ask(sys, user)

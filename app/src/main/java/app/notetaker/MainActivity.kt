@@ -79,6 +79,7 @@ fun Root(ctx: android.content.Context) {
 
     Scaffold(
         containerColor = Ink,
+        contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
             if (!WindowInsets.isImeVisible) NavigationBar(containerColor = Panel) {
                 val icons = listOf(Icons.Filled.Mic, Icons.AutoMirrored.Filled.List, Icons.Filled.Chat, Icons.Filled.MoreHoriz)
@@ -350,7 +351,7 @@ fun AskTab(ctx: android.content.Context, engine: Engine, saved: List<Meeting>, s
         } else askMic.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    Column(Modifier.fillMaxSize().imePadding()) {
+    Column(Modifier.fillMaxSize()) {
         Header("Assistant", if (useWeb) "Web on: only the question you type is sent. Notes and audio stay here." else if (!online) "Offline. Everything runs on this phone." else "Private. Runs on this phone.")
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = useMeetings, onClick = { useMeetings = !useMeetings }, label = { Text("My meetings") })

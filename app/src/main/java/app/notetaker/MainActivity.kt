@@ -181,6 +181,7 @@ fun Setup(store: ModelStore, onReady: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp).verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(24.dp))
+        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.logo), contentDescription = null, modifier = Modifier.size(88.dp))
         Text("Offline Notetaker", fontSize = 32.sp, fontWeight = FontWeight.Bold)
         Text("Meetings, conversations and chats turned into notes, who said what, and action points. Everything runs on this phone.",
             color = MaterialTheme.colorScheme.onSurfaceVariant)

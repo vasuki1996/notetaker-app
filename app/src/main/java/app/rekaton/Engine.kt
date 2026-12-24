@@ -1,4 +1,4 @@
-package app.notetaker
+package app.rekaton
 
 import android.annotation.SuppressLint
 import android.content.Context

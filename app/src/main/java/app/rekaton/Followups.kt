@@ -1,4 +1,4 @@
-package app.notetaker
+package app.rekaton
 
 import android.content.Context
 import android.content.Intent
@@ -49,7 +49,7 @@ data class Followup(val title: String, val date: String, val time: String, val d
     fun shareIcs(ctx: Context) {
         val dir = File(ctx.cacheDir, "ics").apply { mkdirs() }
         val f = File(dir, title.take(30).replace(Regex("[^A-Za-z0-9]+"), "_") + ".ics").apply { writeText(ics()) }
-        val uri = FileProvider.getUriForFile(ctx, "app.notetaker.files", f)
+        val uri = FileProvider.getUriForFile(ctx, "app.rekaton.files", f)
         val send = Intent(Intent.ACTION_SEND).setType("text/calendar").putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         ctx.startActivity(Intent.createChooser(send, "Add to calendar").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

@@ -1,4 +1,4 @@
-package app.notetaker
+package app.rekaton
 
 import org.json.JSONObject
 import java.net.HttpURLConnection

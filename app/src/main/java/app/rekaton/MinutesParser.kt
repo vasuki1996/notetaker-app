@@ -1,4 +1,4 @@
-package app.notetaker
+package app.rekaton
 
 data class ActionItem(val owner: String, val task: String, val due: String)
 

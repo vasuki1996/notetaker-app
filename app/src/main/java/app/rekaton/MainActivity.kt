@@ -1,4 +1,4 @@
-package app.notetaker
+package app.rekaton
 
 import android.Manifest
 import android.os.Bundle

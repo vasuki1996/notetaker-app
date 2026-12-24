@@ -1,4 +1,4 @@
-package app.notetaker
+package app.rekaton
 
 import android.app.*
 import android.content.Context

@@ -1,4 +1,4 @@
-package app.notetaker
+package app.rekaton
 
 import android.content.Context
 import com.google.mediapipe.tasks.genai.llminference.LlmInference

@@ -1,4 +1,4 @@
-package app.notetaker
+package app.rekaton
 
 import android.content.Context
 import org.json.JSONArray
@@ -17,7 +17,7 @@ data class Meeting(val id: Long, val title: String, val lines: List<String>, val
  * Meetings and chat live in one SQLite database in app-private storage (WAL, versioned, no destructive migration).
  * An app update keeps it; only uninstall or "Clear data" removes it. Older JSON files are imported once.
  */
-class Db(private val ctx: Context) : android.database.sqlite.SQLiteOpenHelper(ctx, "notetaker.db", null, 3) {
+class Db(private val ctx: Context) : android.database.sqlite.SQLiteOpenHelper(ctx, "rekaton.db", null, 3) {
     override fun onConfigure(db: android.database.sqlite.SQLiteDatabase) { db.enableWriteAheadLogging() }
     override fun onCreate(db: android.database.sqlite.SQLiteDatabase) {
         db.execSQL("CREATE TABLE meetings(id INTEGER PRIMARY KEY, title TEXT NOT NULL, minutes TEXT NOT NULL, lines TEXT NOT NULL, audio TEXT NOT NULL DEFAULT '')")

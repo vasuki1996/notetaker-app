@@ -1,4 +1,4 @@
-package app.notetaker
+package app.rekaton
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

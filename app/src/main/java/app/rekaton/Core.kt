@@ -1,4 +1,4 @@
-package app.notetaker
+package app.rekaton
 
 import android.app.NotificationChannel
 import android.app.NotificationManager

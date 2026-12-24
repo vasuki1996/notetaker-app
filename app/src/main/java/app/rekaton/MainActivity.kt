@@ -527,7 +527,7 @@ fun MoreTab(store: ModelStore, summarizer: Summarizer, onModelChanged: () -> Uni
         Soon("Share to WhatsApp", "Open a meeting and tap Share recap. WhatsApp opens with the draft; nothing is sent until you tap send.", "Actions", true),
         Soon("Play the moment", "Tap a line or an action point to hear the exact audio it came from.", "Trust"),
         Soon("Voices I know", "Remember voices across meetings, with consent, so names fill in by themselves.", "Voice"),
-        Soon("Smart glasses capture", "One-tap start from your Lenskart glasses and hands-free notes.", "Glasses"),
+        Soon("Smart glasses capture", "One-tap start from your smart glasses and hands-free notes.", "Glasses"),
         Soon("Spoken recap", "Open a meeting and tap Listen to hear the minutes read out by your phone.", "Voice", true),
         Soon("Privacy lock", "Fingerprint or screen lock when the app opens. Use the switch above.", "Privacy", true),
         Soon("Regional languages", "Kannada, Tamil, Telugu and mixed speech such as Kanglish and Tanglish.", "Languages"),

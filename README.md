@@ -1,11 +1,11 @@
 # Rekaton (offline notetaker)
 
-A private notetaker for people who wear Lenskart smart glasses and talk to people all day: doctors, landlords,
+A private notetaker for people who wear smart glasses and talk to people all day: doctors, landlords,
 classes, family plans and work meetings, often in Hinglish. It records, transcribes, says who spoke,
 writes minutes and action points, and answers questions about past meetings.
 **Everything runs on the phone. After a one-time model download it works in airplane mode.**
 
-Built for the Lenskart x GrowthX VisionHack, AI + Hardware track, problem 3 (meeting notes, fully offline).
+Built for a hackathon (AI + Hardware track, problem 3: meeting notes, fully offline).
 The phone microphone stands in for the glasses microphone.
 
 ## What it does

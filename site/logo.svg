@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="frame" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#168DE2"/>
+      <stop offset="0.34" stop-color="#5148D8"/>
+      <stop offset="0.62" stop-color="#B44BCB"/>
+      <stop offset="1" stop-color="#F47A42"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFDF6"/>
+      <stop offset="1" stop-color="#F5DCCB"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4B4A9D"/>
+      <stop offset="1" stop-color="#8C5C9E"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFD66D"/>
+      <stop offset="1" stop-color="#F49A45"/>
+    </linearGradient>
+  </defs>
+  <!-- A listening conversation, held as a private note -->
+  <path d="M300 206 C246 206 202 250 202 304 V664 C202 716 228 756 269 780 L260 861 C258 882 281 895 298 882 L389 812 H689 C744 812 788 768 788 713 V304 C788 250 744 206 690 206 Z"
+        fill="none" stroke="url(#frame)" stroke-width="76" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- soft note/page folded into the lower-right of the conversation -->
+  <path d="M498 671 C526 638 561 621 607 621 H751 V713 C751 747 724 774 690 774 H391 C433 755 465 713 498 671 Z" fill="url(#paper)"/>
+  <path d="M498 671 C526 638 561 621 607 621 H751" fill="none" stroke="#E9C9B8" stroke-width="5" stroke-linecap="round"/>
+  <path d="M558 678 H693 M530 724 H664 M501 759 H636" fill="none" stroke="url(#ink)" stroke-width="17" stroke-linecap="round"/>
+  <!-- voice waveform -->
+  <g fill="#FFFDF8" stroke="#D8D1E5" stroke-width="3">
+    <rect x="354" y="455" width="54" height="104" rx="27"/>
+    <rect x="428" y="407" width="54" height="200" rx="27"/>
+    <rect x="502" y="350" width="54" height="314" rx="27"/>
+    <rect x="576" y="407" width="54" height="200" rx="27"/>
+    <rect x="650" y="455" width="54" height="104" rx="27"/>
+  </g>
+  <!-- quiet, warm sparkles -->
+  <path d="M812 144 C822 144 828 151 831 164 C834 151 840 144 850 144 C840 141 834 135 831 122 C828 135 822 141 812 144 Z" fill="url(#spark)"/>
+  <path d="M884 220 C892 220 897 225 899 235 C902 225 907 220 915 220 C907 217 902 212 899 202 C897 212 892 217 884 220 Z" fill="url(#spark)"/>
+</svg>

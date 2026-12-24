@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rekaton: a private memory for your conversations</title>
+<meta name="description" content="Rekaton records when you ask, writes who said what, and turns it into minutes and action points. All on your Android phone. Works in airplane mode after a one-time model download.">
+<meta property="og:title" content="Rekaton: a private memory for your conversations">
+<meta property="og:description" content="Minutes and action points from your conversations, written on your phone. Audio never leaves it.">
+<meta property="og:image" content="favicon.png">
+<link rel="icon" href="favicon.png">
+<link rel="stylesheet" href="style.css"></head>
+<body>
+<div class="w">
+<nav><a class="brand" href="#"><img src="logo.svg" alt="">Rekaton</a>
+<div><a class="l" href="#how">How it works</a><a class="l" href="#privacy">Privacy</a><a class="l" href="#faq">FAQ</a></div></nav>
+<header class="hero"><div>
+<h1>A private memory for <em>your conversations.</em></h1>
+<p class="lead">Rekaton listens when you ask it to, writes down who said what, and hands you minutes and action points. Hindi, English or a mix of both. Everything is worked out on your phone.</p>
+<a class="btn" href="https://github.com/vasuki1996/notetaker-app">Get it on GitHub</a><a class="btn o" href="#how">See how it works</a>
+<p class="note">Android only. Not on the Play Store yet. Open source under Apache 2.0.</p></div>
+<img src="logo.svg" alt="Rekaton logo: a speech bubble holding a folded note"></header>
+
+<section id="how"><h2>From a conversation to a to-do list</h2>
+<p class="sub">For the doctor visit, the landlord call, the class, the family plan and the work meeting.</p>
+<div class="grid">
+<div class="card"><span class="n">1</span><h3>Record</h3><p>Tap to start. You see the words appear as people talk, and it keeps going with the screen off.</p></div>
+<div class="card"><span class="n">2</span><h3>Who said what</h3><p>When you stop, speakers are separated. Rename "Speaker 1" to "Dr Rao" once and it sticks for that meeting.</p></div>
+<div class="card"><span class="n">3</span><h3>Minutes and actions</h3><p>A short summary, key points, decisions and action items. Where an owner or date was not said, it says "not stated" instead of guessing.</p></div>
+<div class="card"><span class="n">4</span><h3>Ask later</h3><p>"What did the landlord say about the deposit?" Answers come only from your saved notes.</p></div></div></section>
+
+<section><h2>Made for how people really talk</h2>
+<div class="grid">
+<div class="card"><h3>Mixed languages</h3><p>Built around Hindi and English in the same sentence. Accuracy on mixed speech is still being measured, so treat transcripts as a draft you can check.</p></div>
+<div class="card"><h3>Follow-ups that happen</h3><p>Review reminders found in a meeting, add them to your calendar, export a calendar file, or share a recap on WhatsApp. Nothing is sent until you tap send.</p></div>
+<div class="card"><h3>Assistant</h3><p>Ask general questions by voice or text and set an alarm, timer or event after you confirm. Web lookup is optional and can be switched off.</p></div>
+<div class="card"><h3>Privacy lock</h3><p>Optionally ask for your fingerprint or screen lock when the app opens.</p></div></div></section>
+
+<section id="privacy"><div class="card priv"><h2>Your audio stays on your phone</h2>
+<p class="sub">Speech recognition, speaker separation and the writing of minutes all run on the device.</p>
+<ul><li>Audio never leaves your phone. Notes and chats are stored in the app's private space, with no cloud backup.</li>
+<li>A one-time download of the AI models is needed first (about 3 to 5 GB, depending on the model you pick). After that it works in airplane mode.</li>
+<li>Recordings can also be saved as .wav files in your Downloads folder. Other apps with file access can read that folder, and you can turn this off in Settings.</li>
+<li>Web lookup is optional. When on, only the question you typed, or a search you approved, is sent. Never audio or meeting notes.</li>
+<li>Please tell people you are recording, and follow the rules where you live.</li></ul>
+<p style="margin-top:18px"><a style="color:#ffd66d" href="privacy.html">Read the privacy policy</a></p></div></section>
+
+<section><h2>Coming next</h2><p class="sub">These are plans, not features you can use today.</p>
+<div class="grid">
+<div class="card"><h3>Smart glasses capture <span class="tag">Roadmap</span></h3><p>Use the microphone in your glasses. Today the phone's microphone is used.</p></div>
+<div class="card"><h3>Sync and web dashboard <span class="tag">Roadmap</span></h3><p>Optional, encrypted, and off by default. Your phone stays the source of truth.</p></div>
+<div class="card"><h3>Voices I know <span class="tag">Roadmap</span></h3><p>Name a voice once, with consent, and have it recognised later.</p></div>
+<div class="card"><h3>More languages <span class="tag">Roadmap</span></h3><p>Kannada, Tamil, Telugu and mixed speech.</p></div></div></section>
+
+<section id="faq"><h2>Questions</h2>
+<details><summary>Which phones does it work on?</summary><p>Android. It is tested on a Nothing Phone (4a) Pro with 12 GB of memory. The smaller model suits busier phones; the larger one needs about 4 GB of free memory.</p></details>
+<details><summary>Can I get it on the Play Store?</summary><p>Not yet. For now, build it from the GitHub repository. A Play Store release is planned.</p></details>
+<details><summary>How accurate is it?</summary><p>We have not measured accuracy on mixed Hindi and English or on speaker separation yet, so we make no promises. Separation works best in a quiet room with turns of a few seconds, and overlapping speech gets merged.</p></details>
+<details><summary>Is it connected to Lenskart?</summary><p>No. Rekaton is an independent open source project started at a hackathon. Lenskart is not a partner and does not endorse it.</p></details>
+<details><summary>Does it work offline?</summary><p>Yes, once the models are downloaded. The download needs internet one time.</p></details></section>
+
+<footer>Rekaton is an independent open source project (Apache 2.0). <a href="https://github.com/vasuki1996/notetaker-app">Source on GitHub</a> · <a href="privacy.html">Privacy policy</a></footer>
+</div></body></html>
